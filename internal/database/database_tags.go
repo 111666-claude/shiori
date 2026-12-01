@@ -194,6 +194,90 @@ func (db *dbbase) RemoveTagFromBookmark(ctx context.Context, bookmarkID int, tag
 	return nil
 }
 
+// MergeTags merges the source tag into the target tag: every bookmark associated
+// with the source tag is re-associated with the target tag (bookmarks that already
+// have the target tag keep a single association) and the source tag is deleted.
+// The whole operation runs in a single transaction, so if the source or target tag
+// does not exist, or any write fails midway, the database is left unchanged.
+func (db *dbbase) MergeTags(ctx context.Context, sourceID, targetID int) error {
+	if sourceID == targetID {
+		return ErrTagMergeIntoItself
+	}
+
+	return db.withTx(ctx, func(tx *sqlx.Tx) error {
+		// Make sure both tags exist before making any change
+		existsSb := db.Flavor().NewSelectBuilder()
+		existsSb.Select("id")
+		existsSb.From("tag")
+		existsSb.Where(existsSb.In("id", sourceID, targetID))
+
+		existsQuery, existsArgs := existsSb.Build()
+		existsQuery = db.WriterDB().Rebind(existsQuery)
+
+		foundIDs := []int{}
+		if err := tx.SelectContext(ctx, &foundIDs, existsQuery, existsArgs...); err != nil {
+			return fmt.Errorf("failed to check if tags exist: %w", err)
+		}
+		if len(foundIDs) != 2 {
+			return ErrNotFound
+		}
+
+		// Re-associate the source tag's bookmarks with the target tag, skipping
+		// bookmarks that already have the target tag to avoid duplicate associations.
+		// The inner select is wrapped in a derived table because MySQL does not allow
+		// selecting from the same table that is being updated.
+		innerSb := db.Flavor().NewSelectBuilder()
+		innerSb.Select("bookmark_id")
+		innerSb.From("bookmark_tag")
+		innerSb.Where(innerSb.Equal("tag_id", targetID))
+
+		targetBookmarksSb := db.Flavor().NewSelectBuilder()
+		targetBookmarksSb.Select("bookmark_id")
+		targetBookmarksSb.From(targetBookmarksSb.BuilderAs(innerSb, "bt_target"))
+
+		updateSb := db.Flavor().NewUpdateBuilder()
+		updateSb.Update("bookmark_tag")
+		updateSb.Set(updateSb.Assign("tag_id", targetID))
+		updateSb.Where(
+			updateSb.Equal("tag_id", sourceID),
+			updateSb.NotIn("bookmark_id", targetBookmarksSb),
+		)
+
+		updateQuery, updateArgs := updateSb.Build()
+		updateQuery = db.WriterDB().Rebind(updateQuery)
+
+		if _, err := tx.ExecContext(ctx, updateQuery, updateArgs...); err != nil {
+			return fmt.Errorf("failed to move tag associations: %w", err)
+		}
+
+		// Delete the remaining source associations (bookmarks that already had the target tag)
+		deleteAssocSb := db.Flavor().NewDeleteBuilder()
+		deleteAssocSb.DeleteFrom("bookmark_tag")
+		deleteAssocSb.Where(deleteAssocSb.Equal("tag_id", sourceID))
+
+		deleteAssocQuery, deleteAssocArgs := deleteAssocSb.Build()
+		deleteAssocQuery = db.WriterDB().Rebind(deleteAssocQuery)
+
+		if _, err := tx.ExecContext(ctx, deleteAssocQuery, deleteAssocArgs...); err != nil {
+			return fmt.Errorf("failed to delete source tag associations: %w", err)
+		}
+
+		// Delete the source tag itself
+		deleteTagSb := db.Flavor().NewDeleteBuilder()
+		deleteTagSb.DeleteFrom("tag")
+		deleteTagSb.Where(deleteTagSb.Equal("id", sourceID))
+
+		deleteTagQuery, deleteTagArgs := deleteTagSb.Build()
+		deleteTagQuery = db.WriterDB().Rebind(deleteTagQuery)
+
+		if _, err := tx.ExecContext(ctx, deleteTagQuery, deleteTagArgs...); err != nil {
+			return fmt.Errorf("failed to delete source tag: %w", err)
+		}
+
+		return nil
+	})
+}
+
 // TagExists checks if a tag with the given ID exists in the database
 func (db *dbbase) TagExists(ctx context.Context, tagID int) (bool, error) {
 	sb := db.Flavor().NewSelectBuilder()

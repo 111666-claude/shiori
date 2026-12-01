@@ -102,5 +102,6 @@ type TagsDomain interface {
 	GetTag(ctx context.Context, id int) (TagDTO, error)
 	UpdateTag(ctx context.Context, tag TagDTO) (TagDTO, error)
 	DeleteTag(ctx context.Context, id int) error
+	MergeTags(ctx context.Context, sourceID, targetID int) error
 	TagExists(ctx context.Context, id int) (bool, error)
 }

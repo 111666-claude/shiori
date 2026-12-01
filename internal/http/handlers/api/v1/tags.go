@@ -281,3 +281,68 @@ func HandleDeleteTag(deps model.Dependencies, c model.WebContext) {
 
 	response.SendJSON(c, http.StatusNoContent, nil)
 }
+
+// MergeTagPayload is the request payload for merging a tag into another.
+type MergeTagPayload struct {
+	TargetID int `json:"target_id"`
+}
+
+// @Summary		Merge tag
+// @Description	Merge the tag in the path (source) into the target tag: all bookmarks of the source tag are moved to the target tag and the source tag is deleted. Bookmarks that already have the target tag keep a single association.
+// @Tags			Tags
+// @Security		ApiKeyAuth
+// @Accept			json
+// @Produce		json
+// @Param			id		path		int					true	"Source tag ID (deleted after the merge)"
+// @Param			payload	body		MergeTagPayload		true	"Target tag"
+// @Success		204		{object}	nil					"Tags merged"
+// @Failure		400		{object}	nil					"Invalid request or merging a tag into itself"
+// @Failure		403		{object}	nil					"Authentication required"
+// @Failure		404		{object}	nil					"Source or target tag not found"
+// @Failure		500		{object}	nil					"Internal server error"
+// @Router			/api/v1/tags/{id}/merge [post]
+func HandleMergeTags(deps model.Dependencies, c model.WebContext) {
+	if err := middleware.RequireLoggedInAdmin(deps, c); err != nil {
+		return
+	}
+
+	idParam := c.Request().PathValue("id")
+	sourceID, err := strconv.Atoi(idParam)
+	if err != nil {
+		response.SendError(c, http.StatusBadRequest, "Invalid tag ID")
+		return
+	}
+
+	var payload MergeTagPayload
+	if err := json.NewDecoder(c.Request().Body).Decode(&payload); err != nil {
+		response.SendError(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if payload.TargetID <= 0 {
+		response.SendError(c, http.StatusBadRequest, "A valid target tag ID is required")
+		return
+	}
+
+	if sourceID == payload.TargetID {
+		response.SendError(c, http.StatusBadRequest, "Cannot merge a tag into itself")
+		return
+	}
+
+	err = deps.Domains().Tags().MergeTags(c.Request().Context(), sourceID, payload.TargetID)
+	if err != nil {
+		if errors.Is(err, model.ErrTagMergeIntoItself) {
+			response.SendError(c, http.StatusBadRequest, "Cannot merge a tag into itself")
+			return
+		}
+		if errors.Is(err, model.ErrNotFound) {
+			response.NotFound(c)
+			return
+		}
+		deps.Logger().WithError(err).Error("failed to merge tags")
+		response.SendInternalServerError(c)
+		return
+	}
+
+	response.SendJSON(c, http.StatusNoContent, nil)
+}

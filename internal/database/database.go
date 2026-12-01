@@ -26,6 +26,9 @@ var (
 	ErrTagNameAlreadyExists     = errors.New("tag name already exists")
 )
 
+// ErrTagMergeIntoItself is error returned when trying to merge a tag into itself.
+var ErrTagMergeIntoItself = errors.New("cannot merge a tag into itself")
+
 // Connect connects to database based on submitted database URL.
 func Connect(ctx context.Context, dbURL string) (model.DB, error) {
 	dbU, err := url.Parse(dbURL)

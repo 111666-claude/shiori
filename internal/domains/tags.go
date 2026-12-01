@@ -102,3 +102,23 @@ func (d *tagsDomain) DeleteTag(ctx context.Context, id int) error {
 func (d *tagsDomain) TagExists(ctx context.Context, id int) (bool, error) {
 	return d.deps.Database().TagExists(ctx, id)
 }
+
+// MergeTags merges the source tag into the target tag: the source tag's bookmarks
+// are re-associated with the target tag and the source tag is deleted atomically.
+func (d *tagsDomain) MergeTags(ctx context.Context, sourceID, targetID int) error {
+	if sourceID == targetID {
+		return model.ErrTagMergeIntoItself
+	}
+
+	if err := d.deps.Database().MergeTags(ctx, sourceID, targetID); err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			return model.ErrNotFound
+		}
+		if errors.Is(err, database.ErrTagMergeIntoItself) {
+			return model.ErrTagMergeIntoItself
+		}
+		return err
+	}
+
+	return nil
+}

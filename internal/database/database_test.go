@@ -47,6 +47,7 @@ func testDatabase(t *testing.T, dbFactory testDatabaseFactory) {
 		"testGetTagNotExistent":     testGetTagNotExistent,
 		"testUpdateTag":             testUpdateTag,
 		"testRenameTag":             testRenameTag,
+		"testMergeTags":             testMergeTags,
 		"testDeleteTag":             testDeleteTag,
 		"testDeleteTagNotExistent":  testDeleteTagNotExistent,
 		"testAddTagToBookmark":      testAddTagToBookmark,
@@ -1319,5 +1320,130 @@ func testBulkUpdateBookmarkTags(t *testing.T, db model.DB) {
 		assert.False(t, tagNames2[tag2.Name], "Bookmark 2 should not have tag2 after update")
 		assert.True(t, tagNames2[tag3.Name], "Bookmark 2 should have tag3 after update")
 		assert.True(t, tagNames2[tag4.Name], "Bookmark 2 should have tag4 after update")
+	})
+}
+
+func testMergeTags(t *testing.T, db model.DB) {
+	ctx := context.TODO()
+
+	// Create source and target tags
+	createdTags, err := db.CreateTags(ctx,
+		model.Tag{Name: "merge-source"},
+		model.Tag{Name: "merge-target"},
+	)
+	require.NoError(t, err)
+	require.Len(t, createdTags, 2)
+	sourceID := createdTags[0].ID
+	targetID := createdTags[1].ID
+
+	// Create bookmarks:
+	// - bookmark1: source only
+	// - bookmark2: source and target (already has both)
+	// - bookmark3: target only
+	bookmarks := []model.BookmarkDTO{
+		{
+			Bookmark: model.Bookmark{URL: "https://example.com/merge-1", Title: "Merge 1"},
+			Tags:     []model.TagDTO{{Tag: model.Tag{Name: "merge-source"}}},
+		},
+		{
+			Bookmark: model.Bookmark{URL: "https://example.com/merge-2", Title: "Merge 2"},
+			Tags: []model.TagDTO{
+				{Tag: model.Tag{Name: "merge-source"}},
+				{Tag: model.Tag{Name: "merge-target"}},
+			},
+		},
+		{
+			Bookmark: model.Bookmark{URL: "https://example.com/merge-3", Title: "Merge 3"},
+			Tags:     []model.TagDTO{{Tag: model.Tag{Name: "merge-target"}}},
+		},
+	}
+	savedIDs := []int{}
+	for _, bookmark := range bookmarks {
+		result, err := db.SaveBookmarks(ctx, true, bookmark)
+		require.NoError(t, err)
+		require.Len(t, result, 1)
+		savedIDs = append(savedIDs, result[0].ID)
+	}
+
+	t.Run("MergeIntoItself", func(t *testing.T) {
+		err := db.MergeTags(ctx, sourceID, sourceID)
+		assert.ErrorIs(t, err, ErrTagMergeIntoItself)
+
+		// State must be unchanged
+		_, exists, err := db.GetTag(ctx, sourceID)
+		require.NoError(t, err)
+		assert.True(t, exists, "Source tag must still exist")
+	})
+
+	t.Run("SourceNotExistent", func(t *testing.T) {
+		err := db.MergeTags(ctx, 9999, targetID)
+		assert.ErrorIs(t, err, ErrNotFound)
+
+		// Target tag must be unchanged
+		targetTag, exists, err := db.GetTag(ctx, targetID)
+		require.NoError(t, err)
+		require.True(t, exists)
+		assert.Equal(t, int64(2), targetTag.BookmarkCount, "Target tag count must be unchanged")
+	})
+
+	t.Run("TargetNotExistent", func(t *testing.T) {
+		err := db.MergeTags(ctx, sourceID, 9999)
+		assert.ErrorIs(t, err, ErrNotFound)
+
+		// Source tag and its associations must be unchanged
+		sourceTag, exists, err := db.GetTag(ctx, sourceID)
+		require.NoError(t, err)
+		require.True(t, exists)
+		assert.Equal(t, int64(2), sourceTag.BookmarkCount, "Source tag count must be unchanged")
+	})
+
+	t.Run("SuccessfulMerge", func(t *testing.T) {
+		err := db.MergeTags(ctx, sourceID, targetID)
+		require.NoError(t, err)
+
+		// Source tag must be gone
+		_, exists, err := db.GetTag(ctx, sourceID)
+		require.NoError(t, err)
+		assert.False(t, exists, "Source tag must be deleted after merge")
+
+		// Source tag must not appear in listings or search
+		tags, err := db.GetTags(ctx, model.DBListTagsOptions{})
+		require.NoError(t, err)
+		for _, tag := range tags {
+			assert.NotEqual(t, "merge-source", tag.Name, "Source tag must not be listed")
+		}
+
+		tags, err = db.GetTags(ctx, model.DBListTagsOptions{Search: "merge-source"})
+		require.NoError(t, err)
+		assert.Empty(t, tags, "Source tag must not be found by search")
+
+		// Target tag must have all three bookmarks
+		targetTag, exists, err := db.GetTag(ctx, targetID)
+		require.NoError(t, err)
+		require.True(t, exists)
+		assert.Equal(t, int64(3), targetTag.BookmarkCount, "Target tag must count all merged bookmarks")
+
+		// The bookmark that had both tags must keep a single association
+		bothTags, err := db.GetTags(ctx, model.DBListTagsOptions{BookmarkID: savedIDs[1]})
+		require.NoError(t, err)
+		require.Len(t, bothTags, 1, "Bookmark with both tags must keep a single association")
+		assert.Equal(t, targetID, bothTags[0].ID)
+
+		// The bookmark that only had the source tag must now have the target tag
+		movedTags, err := db.GetTags(ctx, model.DBListTagsOptions{BookmarkID: savedIDs[0]})
+		require.NoError(t, err)
+		require.Len(t, movedTags, 1)
+		assert.Equal(t, targetID, movedTags[0].ID)
+
+		// Filtering bookmarks by the target tag name must return all three bookmarks
+		filtered, err := db.GetBookmarks(ctx, model.DBGetBookmarksOptions{Tags: []string{"merge-target"}})
+		require.NoError(t, err)
+		assert.Len(t, filtered, 3, "Tag filter must return all merged bookmarks")
+	})
+
+	t.Run("MergeAlreadyMergedTag", func(t *testing.T) {
+		// Merging the deleted source again must fail with not found
+		err := db.MergeTags(ctx, sourceID, targetID)
+		assert.ErrorIs(t, err, ErrNotFound)
 	})
 }

@@ -8,6 +8,7 @@ var (
 	ErrBookmarkAlreadyExists = errors.New("bookmark already exists")
 	ErrTagNotFound           = errors.New("tag not found")
 	ErrTagAlreadyExists      = errors.New("tag already exists")
+	ErrTagMergeIntoItself    = errors.New("cannot merge a tag into itself")
 
 	ErrUnauthorized       = errors.New("unauthorized user")
 	ErrInvalidCredentials = errors.New("invalid credentials")

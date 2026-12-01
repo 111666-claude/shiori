@@ -178,6 +178,10 @@ func (s *HttpServer) Setup(cfg *config.Config, deps *dependencies.Dependencies) 
 		api_v1.HandleDeleteTag,
 		globalMiddleware...,
 	))
+	s.mux.HandleFunc("POST /api/v1/tags/{id}/merge", ToHTTPHandler(deps,
+		api_v1.HandleMergeTags,
+		globalMiddleware...,
+	))
 	// Bookmarks CRUD
 	s.mux.HandleFunc("GET /api/v1/bookmarks", ToHTTPHandler(deps,
 		api_v1.HandleListBookmarks,

@@ -284,3 +284,87 @@ func TestTagsDomain(t *testing.T) {
 			"Expected error to be or contain 'not found', got: %v", err)
 	})
 }
+
+func TestTagsDomainMergeTags(t *testing.T) {
+	ctx := context.Background()
+	logger := logrus.New()
+
+	setupMergedTags := func(t *testing.T) (model.TagsDomain, int, int) {
+		_, deps := testutil.GetTestConfigurationAndDependencies(t, ctx, logger)
+		tagsDomain := deps.Domains().Tags()
+		db := deps.Database()
+
+		createdTags, err := db.CreateTags(ctx,
+			model.Tag{Name: "domain-merge-source"},
+			model.Tag{Name: "domain-merge-target"},
+		)
+		require.NoError(t, err)
+		require.Len(t, createdTags, 2)
+
+		bookmark := model.BookmarkDTO{
+			Bookmark: model.Bookmark{
+				URL:   "https://example.com/domain-merge",
+				Title: "Domain Merge",
+			},
+			Tags: []model.TagDTO{{Tag: model.Tag{Name: "domain-merge-source"}}},
+		}
+		_, err = db.SaveBookmarks(ctx, true, bookmark)
+		require.NoError(t, err)
+
+		return tagsDomain, createdTags[0].ID, createdTags[1].ID
+	}
+
+	t.Run("MergeTags", func(t *testing.T) {
+		tagsDomain, sourceID, targetID := setupMergedTags(t)
+
+		err := tagsDomain.MergeTags(ctx, sourceID, targetID)
+		require.NoError(t, err)
+
+		// Source tag must be gone
+		_, err = tagsDomain.GetTag(ctx, sourceID)
+		assert.ErrorIs(t, err, model.ErrNotFound)
+
+		// Target tag must have the merged bookmark
+		targetTag, err := tagsDomain.GetTag(ctx, targetID)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), targetTag.BookmarkCount)
+
+		// Source tag must not appear in listings
+		tags, err := tagsDomain.ListTags(ctx, model.ListTagsOptions{})
+		require.NoError(t, err)
+		for _, tag := range tags {
+			assert.NotEqual(t, "domain-merge-source", tag.Name)
+		}
+
+	})
+
+	t.Run("MergeTags_IntoItself", func(t *testing.T) {
+		tagsDomain, sourceID, _ := setupMergedTags(t)
+
+		err := tagsDomain.MergeTags(ctx, sourceID, sourceID)
+		assert.ErrorIs(t, err, model.ErrTagMergeIntoItself)
+
+		// Source tag must be untouched
+		_, err = tagsDomain.GetTag(ctx, sourceID)
+		require.NoError(t, err)
+	})
+
+	t.Run("MergeTags_SourceNotFound", func(t *testing.T) {
+		tagsDomain, _, targetID := setupMergedTags(t)
+
+		err := tagsDomain.MergeTags(ctx, 9999, targetID)
+		assert.ErrorIs(t, err, model.ErrNotFound)
+	})
+
+	t.Run("MergeTags_TargetNotFound", func(t *testing.T) {
+		tagsDomain, sourceID, _ := setupMergedTags(t)
+
+		err := tagsDomain.MergeTags(ctx, sourceID, 9999)
+		assert.ErrorIs(t, err, model.ErrNotFound)
+
+		// Source tag must be untouched
+		sourceTag, err := tagsDomain.GetTag(ctx, sourceID)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), sourceTag.BookmarkCount)
+	})
+}

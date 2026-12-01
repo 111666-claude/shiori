@@ -719,3 +719,177 @@ func TestHandleDeleteTag(t *testing.T) {
 		require.False(t, exists)
 	})
 }
+
+func TestHandleMergeTags(t *testing.T) {
+	logger := logrus.New()
+	ctx := context.Background()
+
+	setupTags := func(t *testing.T) (model.Dependencies, int, int) {
+		_, deps := testutil.GetTestConfigurationAndDependencies(t, ctx, logger)
+
+		createdTags, err := deps.Database().CreateTags(ctx,
+			model.Tag{Name: "merge-handler-source"},
+			model.Tag{Name: "merge-handler-target"},
+		)
+		require.NoError(t, err)
+		require.Len(t, createdTags, 2)
+
+		bookmark := model.BookmarkDTO{
+			Bookmark: model.Bookmark{
+				URL:   "https://example.com/merge-handler",
+				Title: "Merge Handler",
+			},
+			Tags: []model.TagDTO{{Tag: model.Tag{Name: "merge-handler-source"}}},
+		}
+		_, err = deps.Database().SaveBookmarks(ctx, true, bookmark)
+		require.NoError(t, err)
+
+		return deps, createdTags[0].ID, createdTags[1].ID
+	}
+
+	t.Run("requires authentication", func(t *testing.T) {
+		deps, sourceID, targetID := setupTags(t)
+		w := testutil.PerformRequest(
+			deps,
+			HandleMergeTags,
+			"POST",
+			"/api/v1/tags/"+strconv.Itoa(sourceID)+"/merge",
+			testutil.WithRequestPathValue("id", strconv.Itoa(sourceID)),
+			testutil.WithBody(`{"target_id": `+strconv.Itoa(targetID)+`}`),
+		)
+		require.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("requires admin privileges", func(t *testing.T) {
+		deps, sourceID, targetID := setupTags(t)
+		w := testutil.PerformRequest(
+			deps,
+			HandleMergeTags,
+			"POST",
+			"/api/v1/tags/"+strconv.Itoa(sourceID)+"/merge",
+			testutil.WithFakeUser(),
+			testutil.WithRequestPathValue("id", strconv.Itoa(sourceID)),
+			testutil.WithBody(`{"target_id": `+strconv.Itoa(targetID)+`}`),
+		)
+		require.Equal(t, http.StatusForbidden, w.Code)
+	})
+
+	t.Run("invalid tag id", func(t *testing.T) {
+		deps, _, targetID := setupTags(t)
+		w := testutil.PerformRequest(
+			deps,
+			HandleMergeTags,
+			"POST",
+			"/api/v1/tags/invalid/merge",
+			testutil.WithFakeAdmin(),
+			testutil.WithRequestPathValue("id", "invalid"),
+			testutil.WithBody(`{"target_id": `+strconv.Itoa(targetID)+`}`),
+		)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("invalid request body", func(t *testing.T) {
+		deps, sourceID, _ := setupTags(t)
+		w := testutil.PerformRequest(
+			deps,
+			HandleMergeTags,
+			"POST",
+			"/api/v1/tags/"+strconv.Itoa(sourceID)+"/merge",
+			testutil.WithFakeAdmin(),
+			testutil.WithRequestPathValue("id", strconv.Itoa(sourceID)),
+			testutil.WithBody(`not-json`),
+		)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("missing target id", func(t *testing.T) {
+		deps, sourceID, _ := setupTags(t)
+		w := testutil.PerformRequest(
+			deps,
+			HandleMergeTags,
+			"POST",
+			"/api/v1/tags/"+strconv.Itoa(sourceID)+"/merge",
+			testutil.WithFakeAdmin(),
+			testutil.WithRequestPathValue("id", strconv.Itoa(sourceID)),
+			testutil.WithBody(`{}`),
+		)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("merge into itself", func(t *testing.T) {
+		deps, sourceID, _ := setupTags(t)
+		w := testutil.PerformRequest(
+			deps,
+			HandleMergeTags,
+			"POST",
+			"/api/v1/tags/"+strconv.Itoa(sourceID)+"/merge",
+			testutil.WithFakeAdmin(),
+			testutil.WithRequestPathValue("id", strconv.Itoa(sourceID)),
+			testutil.WithBody(`{"target_id": `+strconv.Itoa(sourceID)+`}`),
+		)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+
+		// Source tag must be untouched
+		exists, err := deps.Database().TagExists(ctx, sourceID)
+		require.NoError(t, err)
+		require.True(t, exists)
+	})
+
+	t.Run("source tag not found", func(t *testing.T) {
+		deps, _, targetID := setupTags(t)
+		w := testutil.PerformRequest(
+			deps,
+			HandleMergeTags,
+			"POST",
+			"/api/v1/tags/9999/merge",
+			testutil.WithFakeAdmin(),
+			testutil.WithRequestPathValue("id", "9999"),
+			testutil.WithBody(`{"target_id": `+strconv.Itoa(targetID)+`}`),
+		)
+		require.Equal(t, http.StatusNotFound, w.Code)
+	})
+
+	t.Run("target tag not found", func(t *testing.T) {
+		deps, sourceID, _ := setupTags(t)
+		w := testutil.PerformRequest(
+			deps,
+			HandleMergeTags,
+			"POST",
+			"/api/v1/tags/"+strconv.Itoa(sourceID)+"/merge",
+			testutil.WithFakeAdmin(),
+			testutil.WithRequestPathValue("id", strconv.Itoa(sourceID)),
+			testutil.WithBody(`{"target_id": 9999}`),
+		)
+		require.Equal(t, http.StatusNotFound, w.Code)
+
+		// Source tag must be untouched
+		exists, err := deps.Database().TagExists(ctx, sourceID)
+		require.NoError(t, err)
+		require.True(t, exists)
+	})
+
+	t.Run("successful merge", func(t *testing.T) {
+		deps, sourceID, targetID := setupTags(t)
+		w := testutil.PerformRequest(
+			deps,
+			HandleMergeTags,
+			"POST",
+			"/api/v1/tags/"+strconv.Itoa(sourceID)+"/merge",
+			testutil.WithFakeAdmin(),
+			testutil.WithRequestPathValue("id", strconv.Itoa(sourceID)),
+			testutil.WithBody(`{"target_id": `+strconv.Itoa(targetID)+`}`),
+		)
+		require.Equal(t, http.StatusNoContent, w.Code)
+
+		// Source tag must be deleted
+		exists, err := deps.Database().TagExists(ctx, sourceID)
+		require.NoError(t, err)
+		require.False(t, exists)
+
+		// Target tag must have the merged bookmark
+		targetTag, exists, err := deps.Database().GetTag(ctx, targetID)
+		require.NoError(t, err)
+		require.True(t, exists)
+		require.Equal(t, int64(1), targetTag.BookmarkCount)
+	})
+}

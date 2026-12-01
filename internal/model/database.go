@@ -80,6 +80,11 @@ type DB interface {
 	// RenameTag change the name of a tag.
 	RenameTag(ctx context.Context, id int, newName string) error
 
+	// MergeTags merges the source tag into the target tag: bookmarks associated
+	// with the source tag are moved to the target tag (without duplicating
+	// associations) and the source tag is deleted, all in a single transaction.
+	MergeTags(ctx context.Context, sourceID, targetID int) error
+
 	// GetTag fetch a tag by its ID.
 	GetTag(ctx context.Context, id int) (TagDTO, bool, error)
 
