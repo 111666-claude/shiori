@@ -3,11 +3,17 @@ package model
 import (
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // Bookmark is the database representation of a bookmark
 type Bookmark struct {
-	ID         int    `db:"id"`
+	ID int `db:"id"`
+	// Version is the optimistic-concurrency version of the bookmark.
+	// It starts at 1 and is incremented on every successful update of the
+	// bookmark row. Clients read it from bookmark representations and may
+	// submit it back as an update precondition.
+	Version    int    `db:"version"`
 	URL        string `db:"url"`
 	Title      string `db:"title"`
 	Excerpt    string `db:"excerpt"`
@@ -31,6 +37,14 @@ type BookmarkDTO struct {
 	HasThumbnail  bool
 	CreateArchive bool
 	CreateEbook   bool
+
+	// ExpectedVersion is an optional optimistic-concurrency precondition for
+	// an update. When non-nil, the bookmark (and its tags) are updated only
+	// when the stored Version equals this value; a mismatch aborts the whole
+	// transaction with ErrBookmarkVersionConflict. It is never persisted as a
+	// column and is not serialized to clients: the persisted/current version
+	// travels in Bookmark.Version.
+	ExpectedVersion *int `db:"-" json:"-"`
 }
 
 // PopulateImageURL sets the ImageURL field based on HasThumbnail
@@ -81,4 +95,35 @@ func GetEbookURL(bookmark *BookmarkDTO) string {
 // GetArchiveURL returns the URL path to the archive of a bookmark
 func GetArchiveURL(bookmark *BookmarkDTO) string {
 	return "/bookmark/" + strconv.Itoa(bookmark.ID) + "/archive"
+}
+
+// ParseVersionPrecondition extracts a positive bookmark version from a client
+// supplied concurrency precondition value. It accepts a plain integer ("3"),
+// a quoted ETag ("\"3\""), a weak ETag (W/"3"), or the first entry of an
+// If-Match list ("\"1\", \"2\""). Empty values and the wildcard "*" return
+// nil, meaning no version precondition. Non-numeric or non-positive values
+// also return nil so callers fall back to the compatible last-write-wins path.
+func ParseVersionPrecondition(value string) *int {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "*" {
+		return nil
+	}
+
+	// If-Match may contain a comma-separated list of entity tags; the bookmark
+	// version is a single value, so the first tag is the relevant one.
+	if idx := strings.IndexByte(value, ','); idx >= 0 {
+		value = value[:idx]
+	}
+
+	value = strings.TrimSpace(value)
+	value = strings.TrimPrefix(value, "W/")
+	value = strings.TrimSpace(value)
+	value = strings.Trim(value, `"`)
+	value = strings.TrimSpace(value)
+
+	version, err := strconv.Atoi(value)
+	if err != nil || version <= 0 {
+		return nil
+	}
+	return &version
 }

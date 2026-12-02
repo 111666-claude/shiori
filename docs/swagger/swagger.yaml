@@ -141,8 +141,23 @@ definitions:
     type: object
   api_v1.updateBookmarkPayload:
     properties:
+      ExpectedVersion:
+        description: ExpectedVersion accepts the same precondition under an explicit
+          name.
+        type: integer
+      Version:
+        description: |-
+          Version is the bookmark version the client read from a GET response
+          ("Version"). When provided as a positive integer, the update is applied
+          only if the bookmark is still at that version; a mismatch yields 409
+          and neither the bookmark nor its tags are changed. Omit it (old
+          clients) to keep the legacy last-write-wins behavior.
+        type: integer
       excerpt:
         type: string
+      expected_version:
+        description: ExpectedVersionSnake accepts the snake_case alias expected_version.
+        type: integer
       public:
         type: integer
       title:
@@ -231,6 +246,13 @@ definitions:
         type: string
       url:
         type: string
+      version:
+        description: |-
+          Version is the optimistic-concurrency version of the bookmark.
+          It starts at 1 and is incremented on every successful update of the
+          bookmark row. Clients read it from bookmark representations and may
+          submit it back as an update precondition.
+        type: integer
     type: object
   model.PaginatedResponse-model_BookmarkDTO:
     properties:
@@ -594,6 +616,11 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/api_v1.updateBookmarkPayload'
+      - description: 'Optional optimistic-concurrency precondition: the bookmark version
+          previously read (e.g. \'
+        in: header
+        name: If-Match
+        type: string
       produces:
       - application/json
       responses:
@@ -607,6 +634,8 @@ paths:
           description: Token not provided/invalid
         "404":
           description: Bookmark not found
+        "409":
+          description: Version conflict or duplicate URL
       security:
       - ApiKeyAuth: []
       summary: Update an existing bookmark.

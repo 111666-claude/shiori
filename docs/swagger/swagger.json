@@ -586,6 +586,12 @@
                         "schema": {
                             "$ref": "#/definitions/api_v1.updateBookmarkPayload"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional optimistic-concurrency precondition: the bookmark version previously read (e.g. \\",
+                        "name": "If-Match",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -603,6 +609,9 @@
                     },
                     "404": {
                         "description": "Bookmark not found"
+                    },
+                    "409": {
+                        "description": "Version conflict or duplicate URL"
                     }
                 }
             }
@@ -1375,8 +1384,20 @@
         "api_v1.updateBookmarkPayload": {
             "type": "object",
             "properties": {
+                "ExpectedVersion": {
+                    "description": "ExpectedVersion accepts the same precondition under an explicit name.",
+                    "type": "integer"
+                },
+                "Version": {
+                    "description": "Version is the bookmark version the client read from a GET response\n(\"Version\"). When provided as a positive integer, the update is applied\nonly if the bookmark is still at that version; a mismatch yields 409\nand neither the bookmark nor its tags are changed. Omit it (old\nclients) to keep the legacy last-write-wins behavior.",
+                    "type": "integer"
+                },
                 "excerpt": {
                     "type": "string"
+                },
+                "expected_version": {
+                    "description": "ExpectedVersionSnake accepts the snake_case alias expected_version.",
+                    "type": "integer"
                 },
                 "public": {
                     "type": "integer"
@@ -1511,6 +1532,10 @@
                 },
                 "url": {
                     "type": "string"
+                },
+                "version": {
+                    "description": "Version is the optimistic-concurrency version of the bookmark.\nIt starts at 1 and is incremented on every successful update of the\nbookmark row. Clients read it from bookmark representations and may\nsubmit it back as an update precondition.",
+                    "type": "integer"
                 }
             }
         },

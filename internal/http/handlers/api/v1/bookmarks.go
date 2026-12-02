@@ -809,6 +809,29 @@ type updateBookmarkPayload struct {
 	Title   *string
 	Excerpt *string
 	Public  *int
+
+	// Version is the bookmark version the client read from a GET response
+	// ("Version"). When provided as a positive integer, the update is applied
+	// only if the bookmark is still at that version; a mismatch yields 409
+	// and neither the bookmark nor its tags are changed. Omit it (old
+	// clients) to keep the legacy last-write-wins behavior.
+	Version *int `json:"Version"`
+	// ExpectedVersion accepts the same precondition under an explicit name.
+	ExpectedVersion *int `json:"ExpectedVersion"`
+	// ExpectedVersionSnake accepts the snake_case alias expected_version.
+	ExpectedVersionSnake *int `json:"expected_version"`
+}
+
+// versionPrecondition resolves the optional optimistic-concurrency precondition
+// from the request body fields and the standard If-Match header. Body fields
+// take precedence over the header.
+func (p *updateBookmarkPayload) versionPrecondition(ifMatch string) *int {
+	for _, candidate := range []*int{p.Version, p.ExpectedVersion, p.ExpectedVersionSnake} {
+		if candidate != nil && *candidate > 0 {
+			return candidate
+		}
+	}
+	return model.ParseVersionPrecondition(ifMatch)
 }
 
 // HandleUpdateBookmark updates an existing bookmark
@@ -816,12 +839,14 @@ type updateBookmarkPayload struct {
 //	@Summary	Update an existing bookmark.
 //	@Tags		Bookmarks
 //	@Security	ApiKeyAuth
-//	@Param		id		path	int						true	"Bookmark ID"
-//	@Param		payload	body	updateBookmarkPayload	true	"Update Bookmark Payload"
+//	@Param		id			path	int						true	"Bookmark ID"
+//	@Param		payload		body	updateBookmarkPayload	true	"Update Bookmark Payload"
+//	@Param		If-Match	header	string					false	"Optional optimistic-concurrency precondition: the bookmark version previously read (e.g. \"3\" or W/\"3\")"
 //	@Produce	json
 //	@Success	200	{object}	model.BookmarkDTO
 //	@Failure	403	{object}	nil	"Token not provided/invalid"
 //	@Failure	404	{object}	nil	"Bookmark not found"
+//	@Failure	409	{object}	nil	"Version conflict or duplicate URL"
 //	@Failure	400	{object}	nil	"Invalid request payload"
 //	@Router		/api/v1/bookmarks/{id} [put]
 func HandleUpdateBookmark(deps model.Dependencies, c model.WebContext) {
@@ -841,6 +866,9 @@ func HandleUpdateBookmark(deps model.Dependencies, c model.WebContext) {
 		response.SendError(c, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
+
+	// Optional optimistic-concurrency precondition supplied by the client.
+	expectedVersion := payload.versionPrecondition(c.Request().Header.Get("If-Match"))
 
 	// Get existing bookmark
 	existingBookmark, err := deps.Domains().Bookmarks().GetBookmark(c.Request().Context(), model.DBID(bookmarkID))
@@ -882,10 +910,45 @@ func HandleUpdateBookmark(deps model.Dependencies, c model.WebContext) {
 		bookmark.Public = *payload.Public
 	}
 
-	// Update the bookmark
-	updatedBookmark, err := deps.Domains().Bookmarks().UpdateBookmark(c.Request().Context(), bookmark)
+	// Update the bookmark. When a version precondition was supplied the
+	// database applies the write atomically only if the version matches;
+	// otherwise it returns a conflict and nothing (bookmark or tags) changes.
+	updatedBookmark, err := deps.Domains().Bookmarks().UpdateBookmarkWithVersion(
+		c.Request().Context(), bookmark, expectedVersion,
+	)
 	if errors.Is(err, model.ErrBookmarkAlreadyExists) {
 		response.SendError(c, http.StatusConflict, "already_exists.bookmark")
+		return
+	}
+	if errors.Is(err, model.ErrBookmarkVersionConflict) {
+		expected := 0
+		if expectedVersion != nil {
+			expected = *expectedVersion
+		}
+
+		// Best-effort lookup of the current version to make the conflict
+		// actionable for the client.
+		currentVersion := 0
+		if latest, getErr := deps.Domains().Bookmarks().GetBookmark(c.Request().Context(), model.DBID(bookmarkID)); getErr == nil && latest != nil {
+			currentVersion = latest.Version
+		}
+
+		deps.Logger().WithFields(map[string]any{
+			"bookmark_id":      bookmarkID,
+			"expected_version": expected,
+			"current_version":  currentVersion,
+		}).Warn("bookmark update rejected due to version conflict")
+
+		response.SendJSON(c, http.StatusConflict, map[string]any{
+			"Error":           "Bookmark version conflict: the bookmark was modified by another request; reload it and retry with the current version",
+			"Code":            "version_conflict",
+			"ExpectedVersion": expected,
+			"CurrentVersion":  currentVersion,
+		})
+		return
+	}
+	if errors.Is(err, model.ErrBookmarkNotFound) {
+		response.SendError(c, http.StatusNotFound, "Bookmark not found")
 		return
 	}
 	if err != nil {

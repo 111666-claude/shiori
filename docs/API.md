@@ -173,6 +173,29 @@ Body:
 ```
 After providing the ID, provide the modified fields. The syntax is the same as [adding](#Add-a-bookmark).
 
+### Optimistic concurrency (optional version precondition)
+
+Every bookmark carries a monotonically increasing `Version` (starting at `1`),
+returned in bookmark representations from `GET /api/bookmarks` (and
+`GET /api/v1/bookmarks/{id}`). A client that reads a bookmark and later submits
+an edit can echo the version it read in the body (`"Version": 3`, also accepted
+as `"ExpectedVersion"` / `"expected_version"`) or send it in the standard
+`If-Match` header (`If-Match: "3"`; weak ETags such as `W/"3"` are accepted).
+
+- When the precondition matches the stored version, the update (including the
+  tags, which are saved in the same transaction) succeeds and the response
+  carries the new `Version`.
+- When the bookmark was modified by another request in the meantime, the server
+  returns `409 Conflict` with a `version_conflict` error body (including
+  `ExpectedVersion` and `CurrentVersion`) and neither the bookmark nor its tags
+  are changed. The client should re-read the bookmark and retry.
+- When the bookmark was deleted, the request returns `404 Not Found` and the
+  bookmark is not recreated.
+- Requests that omit the precondition keep the legacy last-write-wins behavior
+  and always succeed; a successful update still returns the new version.
+
+The same precondition is supported on `PUT /api/v1/bookmarks/{id}`.
+
 ## Delete bookmark
 Deletes a list of bookmarks, by their IDs.
 |Request info|Value|

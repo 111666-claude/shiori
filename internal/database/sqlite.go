@@ -64,6 +64,7 @@ var sqliteMigrations = []migration{
 	newFileMigration("0.3.0", "0.4.0", "sqlite/0002_denormalize_content"),
 	newFileMigration("0.4.0", "0.5.0", "sqlite/0003_uniq_id"),
 	newFileMigration("0.5.0", "0.6.0", "sqlite/0004_created_time"),
+	newFileMigration("0.6.0", "0.7.0", "sqlite/0005_add_version"),
 }
 
 // SQLiteDatabase is implementation of Database interface
@@ -228,10 +229,21 @@ func (db *SQLiteDatabase) SaveBookmarks(ctx context.Context, create bool, bookma
 
 		stmtUpdateBook, err := tx.PreparexContext(ctx, `UPDATE bookmark SET
 			url = ?, title = ?,	excerpt = ?, author = ?,
-			public = ?, modified_at = ?, has_content = ?
+			public = ?, modified_at = ?, has_content = ?, version = version + 1
 			WHERE id = ?`)
 		if err != nil {
 			return fmt.Errorf("failed to prepare update book statement: %w", err)
+		}
+
+		// stmtUpdateBookVersion is the optimistic-concurrency variant: the
+		// update only applies when the stored version equals the version the
+		// client read. The version is still bumped on success.
+		stmtUpdateBookVersion, err := tx.PreparexContext(ctx, `UPDATE bookmark SET
+			url = ?, title = ?,	excerpt = ?, author = ?,
+			public = ?, modified_at = ?, has_content = ?, version = version + 1
+			WHERE id = ? AND version = ?`)
+		if err != nil {
+			return fmt.Errorf("failed to prepare conditional update book statement: %w", err)
 		}
 
 		stmtInsertBookContent, err := tx.PreparexContext(ctx, `INSERT OR REPLACE INTO bookmark_content
@@ -298,6 +310,33 @@ func (db *SQLiteDatabase) SaveBookmarks(ctx context.Context, create bool, bookma
 				book.CreatedAt = modifiedTime
 				err = stmtInsertBook.QueryRowContext(ctx,
 					book.URL, book.Title, book.Excerpt, book.Author, book.Public, book.ModifiedAt, hasContent, book.CreatedAt).Scan(&book.ID)
+			} else if book.ExpectedVersion != nil {
+				// Optimistic concurrency guard: only apply the update when the
+				// version the client read is still the stored version.
+				var res sql.Result
+				res, err = stmtUpdateBookVersion.ExecContext(ctx,
+					book.URL, book.Title, book.Excerpt, book.Author, book.Public, book.ModifiedAt, hasContent, book.ID, *book.ExpectedVersion)
+				if err == nil {
+					var affected int64
+					affected, err = res.RowsAffected()
+					if err == nil && affected == 0 {
+						// The precondition did not match. Classify the failure
+						// by checking whether the bookmark still exists. The
+						// surrounding transaction is rolled back, so neither
+						// the bookmark row nor its tags are changed.
+						var currentVersion int
+						selectErr := tx.GetContext(ctx, &currentVersion,
+							`SELECT version FROM bookmark WHERE id = ?`, book.ID)
+						if selectErr == sql.ErrNoRows {
+							return model.ErrBookmarkNotFound
+						}
+						if selectErr != nil {
+							return fmt.Errorf("failed to read bookmark version: %w", selectErr)
+						}
+						return fmt.Errorf("%w: expected version %d, current version %d",
+							model.ErrBookmarkVersionConflict, *book.ExpectedVersion, currentVersion)
+					}
+				}
 			} else {
 				_, err = stmtUpdateBook.ExecContext(ctx,
 					book.URL, book.Title, book.Excerpt, book.Author, book.Public, book.ModifiedAt, hasContent, book.ID)
@@ -308,6 +347,16 @@ func (db *SQLiteDatabase) SaveBookmarks(ctx context.Context, create bool, bookma
 					return ErrBookmarkURLAlreadyExists
 				}
 				return fmt.Errorf("failed to delete bookmark content: %w", err)
+			}
+
+			// Read the authoritative stored version so the returned DTO always
+			// carries the new version after a successful create/update.
+			if err := tx.GetContext(ctx, &book.Version,
+				`SELECT version FROM bookmark WHERE id = ?`, book.ID); err != nil {
+				if err == sql.ErrNoRows {
+					return model.ErrBookmarkNotFound
+				}
+				return fmt.Errorf("failed to read bookmark version: %w", err)
 			}
 
 			// Try to update it first to check for existence, we can't do an UPSERT here because
@@ -333,8 +382,10 @@ func (db *SQLiteDatabase) SaveBookmarks(ctx context.Context, create bool, bookma
 			newTags := []model.TagDTO{}
 			for _, tag := range book.Tags {
 				t := tag.ToDTO()
-				// If it's deleted tag, delete and continue
-				if t.Deleted {
+				// If it's deleted tag, delete and continue. Check the flag on
+				// the source DTO: Tag.ToDTO() rebuilds a TagDTO from the embedded
+				// Tag and does not carry the transient Deleted marker.
+				if tag.Deleted {
 					_, err = stmtDeleteBookTag.ExecContext(ctx, book.ID, tag.ID)
 					if err != nil {
 						return fmt.Errorf("failed to execute delete bookmark statement: %w", err)
@@ -396,6 +447,7 @@ func (db *SQLiteDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBook
 	// Create initial query
 	query := `SELECT
 		b.id,
+		b.version,
 		b.url,
 		b.title,
 		b.excerpt,
@@ -762,7 +814,7 @@ func (db *SQLiteDatabase) GetBookmark(ctx context.Context, id int, url string) (
 	// Create the main query builder for bookmark data
 	sb := sqlbuilder.NewSelectBuilder()
 	sb.Select(
-		"b.id", "b.url", "b.title", "b.excerpt", "b.author", "b.public", "b.modified_at",
+		"b.id", "b.version", "b.url", "b.title", "b.excerpt", "b.author", "b.public", "b.modified_at",
 		"bc.content", "bc.html", "b.has_content", "b.created_at")
 	sb.From("bookmark b")
 	sb.JoinWithOption(sqlbuilder.LeftJoin, "bookmark_content bc", "bc.docid = b.id")
@@ -1184,6 +1236,7 @@ func (db *SQLiteDatabase) SaveBookmark(ctx context.Context, bookmark model.Bookm
 		sb.Assign("public", bookmark.Public),
 		sb.Assign("modified_at", bookmark.ModifiedAt),
 		sb.Assign("has_content", bookmark.HasContent),
+		sb.Incr("version"),
 	)
 	sb.Where(sb.Equal("id", bookmark.ID))
 

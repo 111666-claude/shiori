@@ -3,7 +3,9 @@ package webserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -299,14 +301,42 @@ func (h *Handler) ApiUpdateBookmark(w http.ResponseWriter, r *http.Request, ps h
 	err := h.validateSession(r)
 	checkError(err)
 
-	// Decode request
-	request := model.BookmarkDTO{}
-	err = json.NewDecoder(r.Body).Decode(&request)
+	// Decode request. Read the body once so the optional precondition can be
+	// accepted under the canonical "Version" field as well as the explicit
+	// "ExpectedVersion" / "expected_version" aliases.
+	rawBody, err := io.ReadAll(r.Body)
 	checkError(err)
+
+	request := model.BookmarkDTO{}
+	err = json.Unmarshal(rawBody, &request)
+	checkError(err)
+
+	var versionAliases struct {
+		ExpectedVersion      *int `json:"ExpectedVersion"`
+		ExpectedVersionSnake *int `json:"expected_version"`
+	}
+	_ = json.Unmarshal(rawBody, &versionAliases)
 
 	// Validate input
 	if request.Title == "" {
 		panic(fmt.Errorf("title must not empty"))
+	}
+
+	// Optional optimistic-concurrency precondition. Clients that read the
+	// bookmark version (GET /api/bookmarks or GET /api/v1/bookmarks/{id}) can
+	// echo it as "Version"; the explicit ExpectedVersion aliases and the
+	// standard If-Match header are accepted as well. When absent the update
+	// keeps the legacy last-write-wins behavior.
+	var expectedVersion *int
+	switch {
+	case request.Version > 0:
+		expectedVersion = &request.Version
+	case versionAliases.ExpectedVersion != nil && *versionAliases.ExpectedVersion > 0:
+		expectedVersion = versionAliases.ExpectedVersion
+	case versionAliases.ExpectedVersionSnake != nil && *versionAliases.ExpectedVersionSnake > 0:
+		expectedVersion = versionAliases.ExpectedVersionSnake
+	default:
+		expectedVersion = model.ParseVersionPrecondition(r.Header.Get("If-Match"))
 	}
 
 	// Get existing bookmark from database
@@ -318,7 +348,12 @@ func (h *Handler) ApiUpdateBookmark(w http.ResponseWriter, r *http.Request, ps h
 	bookmarks, err := h.DB.GetBookmarks(ctx, filter)
 	checkError(err)
 	if len(bookmarks) == 0 {
-		panic(fmt.Errorf("no bookmark with matching ids"))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"Error": "Bookmark not found",
+		})
+		return
 	}
 
 	// Set new bookmark data
@@ -356,9 +391,44 @@ func (h *Handler) ApiUpdateBookmark(w http.ResponseWriter, r *http.Request, ps h
 	// Set bookmark modified
 	book.ModifiedAt = ""
 
+	// Attach the optional version precondition. SaveBookmarks applies the
+	// bookmark and tag changes in one transaction and aborts it (without any
+	// change) when the version no longer matches.
+	book.ExpectedVersion = expectedVersion
+
 	// Update database
 	res, err := h.DB.SaveBookmarks(ctx, false, book)
-	checkError(err)
+	if err != nil {
+		if errors.Is(err, model.ErrBookmarkVersionConflict) {
+			expected := 0
+			if expectedVersion != nil {
+				expected = *expectedVersion
+			}
+			currentVersion := 0
+			if latest, exists, getErr := h.DB.GetBookmark(ctx, request.ID, ""); getErr == nil && exists {
+				currentVersion = latest.Version
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Error":           "Bookmark version conflict: the bookmark was modified by another request; reload it and retry with the current version",
+				"Code":            "version_conflict",
+				"ExpectedVersion": expected,
+				"CurrentVersion":  currentVersion,
+			})
+			return
+		}
+		if errors.Is(err, model.ErrBookmarkNotFound) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Error": "Bookmark not found",
+			})
+			return
+		}
+		checkError(err)
+	}
 
 	// Add thumbnail image to the saved bookmarks again
 	newBook := res[0]
@@ -366,7 +436,7 @@ func (h *Handler) ApiUpdateBookmark(w http.ResponseWriter, r *http.Request, ps h
 	newBook.HasThumbnail = false
 	newBook.HasArchive = request.HasArchive
 
-	// Return new saved result
+	// Return new saved result (including the new Version)
 	w.Header().Set("Content-Type", "application/json")
 	err = json.NewEncoder(w).Encode(&newBook)
 	checkError(err)

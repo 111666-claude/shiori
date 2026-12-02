@@ -247,9 +247,19 @@ func (d *BookmarksDomain) CreateBookmark(ctx context.Context, bookmark model.Boo
 	return &savedBookmark, nil
 }
 
-// UpdateBookmark updates an existing bookmark
+// UpdateBookmark updates an existing bookmark without an optimistic
+// concurrency precondition, preserving the legacy last-write-wins behavior.
 func (d *BookmarksDomain) UpdateBookmark(ctx context.Context, bookmark model.Bookmark) (*model.BookmarkDTO, error) {
-	// Check if bookmark exists first
+	return d.UpdateBookmarkWithVersion(ctx, bookmark, nil)
+}
+
+// UpdateBookmarkWithVersion updates an existing bookmark, optionally guarded by
+// the version the client read. The version check and the bookmark/tag writes
+// happen in a single database transaction, so a mismatch leaves the bookmark
+// and its tags untouched.
+func (d *BookmarksDomain) UpdateBookmarkWithVersion(ctx context.Context, bookmark model.Bookmark, expectedVersion *int) (*model.BookmarkDTO, error) {
+	// Check if bookmark exists first. This also produces a clear 404 for
+	// updates targeting a deleted bookmark before the conditional save runs.
 	exists, err := d.BookmarkExists(ctx, bookmark.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check bookmark existence: %w", err)
@@ -258,16 +268,23 @@ func (d *BookmarksDomain) UpdateBookmark(ctx context.Context, bookmark model.Boo
 		return nil, model.ErrBookmarkNotFound
 	}
 
-	// Convert to DTO for database operations
+	// Convert to DTO for database operations and carry the precondition.
 	dto := bookmark.ToDTO()
+	dto.ExpectedVersion = expectedVersion
 
 	// Update bookmark in database
 	savedBookmarks, err := d.deps.Database().SaveBookmarks(ctx, false, dto)
 	if err != nil {
-		if errors.Is(err, database.ErrBookmarkURLAlreadyExists) {
+		switch {
+		case errors.Is(err, database.ErrBookmarkURLAlreadyExists):
 			return nil, model.ErrBookmarkAlreadyExists
+		case errors.Is(err, model.ErrBookmarkVersionConflict):
+			return nil, model.ErrBookmarkVersionConflict
+		case errors.Is(err, model.ErrBookmarkNotFound):
+			return nil, model.ErrBookmarkNotFound
+		default:
+			return nil, fmt.Errorf("failed to update bookmark: %w", err)
 		}
-		return nil, fmt.Errorf("failed to update bookmark: %w", err)
 	}
 
 	if len(savedBookmarks) == 0 {

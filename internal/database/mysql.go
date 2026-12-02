@@ -68,6 +68,7 @@ var mysqlMigrations = []migration{
 	newFileMigration("0.8.2", "0.8.3", "mysql/0008_set_modified_at_equal_created_at"),
 	newFileMigration("0.8.3", "0.8.4", "mysql/0009_index_for_created_at"),
 	newFileMigration("0.8.4", "0.8.5", "mysql/0010_index_for_modified_at"),
+	newFileMigration("0.8.5", "0.8.6", "mysql/0011_add_version"),
 }
 
 // MySQLDatabase is implementation of Database interface
@@ -152,8 +153,27 @@ func (db *MySQLDatabase) SaveBookmarks(ctx context.Context, create bool, bookmar
 			public   = ?,
 			content  = ?,
 			html     = ?,
-			modified_at = ?
+			modified_at = ?,
+			version  = version + 1
 		WHERE id = ?`)
+		if err != nil {
+			return errors.WithStack(err)
+		}
+
+		// stmtUpdateBookVersion is the optimistic-concurrency variant: the
+		// update only applies when the stored version equals the version the
+		// client read. The version is still bumped on success.
+		stmtUpdateBookVersion, err := tx.Preparex(`UPDATE bookmark
+		SET url      = ?,
+			title    = ?,
+			excerpt  = ?,
+			author   = ?,
+			public   = ?,
+			content  = ?,
+			html     = ?,
+			modified_at = ?,
+			version  = version + 1
+		WHERE id = ? AND version = ?`)
 		if err != nil {
 			return errors.WithStack(err)
 		}
@@ -213,6 +233,34 @@ func (db *MySQLDatabase) SaveBookmarks(ctx context.Context, create bool, bookmar
 					bookID, err = res.LastInsertId()
 					book.ID = int(bookID)
 				}
+			} else if book.ExpectedVersion != nil {
+				// Optimistic concurrency guard: only apply the update when the
+				// version the client read is still the stored version.
+				var res sql.Result
+				res, err = stmtUpdateBookVersion.ExecContext(ctx,
+					book.URL, book.Title, book.Excerpt, book.Author,
+					book.Public, book.Content, book.HTML, book.ModifiedAt, book.ID, *book.ExpectedVersion)
+				if err == nil {
+					var affected int64
+					affected, err = res.RowsAffected()
+					if err == nil && affected == 0 {
+						// The precondition did not match. Classify the failure
+						// by checking whether the bookmark still exists. The
+						// surrounding transaction is rolled back, so neither
+						// the bookmark row nor its tags are changed.
+						var currentVersion int
+						selectErr := tx.GetContext(ctx, &currentVersion,
+							`SELECT version FROM bookmark WHERE id = ?`, book.ID)
+						if errors.Is(selectErr, sql.ErrNoRows) {
+							return model.ErrBookmarkNotFound
+						}
+						if selectErr != nil {
+							return errors.WithStack(selectErr)
+						}
+						return fmt.Errorf("%w: expected version %d, current version %d",
+							model.ErrBookmarkVersionConflict, *book.ExpectedVersion, currentVersion)
+					}
+				}
 			} else {
 				_, err = stmtUpdateBook.ExecContext(ctx,
 					book.URL, book.Title, book.Excerpt, book.Author,
@@ -226,12 +274,24 @@ func (db *MySQLDatabase) SaveBookmarks(ctx context.Context, create bool, bookmar
 				return errors.WithStack(err)
 			}
 
+			// Read the authoritative stored version so the returned DTO always
+			// carries the new version after a successful create/update.
+			if err := tx.GetContext(ctx, &book.Version,
+				`SELECT version FROM bookmark WHERE id = ?`, book.ID); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return model.ErrBookmarkNotFound
+				}
+				return errors.WithStack(err)
+			}
+
 			// Save book tags
 			newTags := []model.TagDTO{}
 			for _, tag := range book.Tags {
 				t := tag.ToDTO()
-				// If it's deleted tag, delete and continue
-				if t.Deleted {
+				// If it's deleted tag, delete and continue. Check the flag on
+				// the source DTO: Tag.ToDTO() rebuilds a TagDTO from the embedded
+				// Tag and does not carry the transient Deleted marker.
+				if tag.Deleted {
 					_, err = stmtDeleteBookTag.ExecContext(ctx, book.ID, t.ID)
 					if err != nil {
 						return errors.WithStack(err)
@@ -295,6 +355,7 @@ func (db *MySQLDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookm
 	// Create initial query
 	columns := []string{
 		`id`,
+		`version`,
 		`url`,
 		`title`,
 		`excerpt`,
@@ -576,7 +637,7 @@ func (db *MySQLDatabase) GetBookmark(ctx context.Context, id int, url string) (m
 	// Create the main query builder for bookmark data
 	sb := sqlbuilder.NewSelectBuilder()
 	sb.Select(
-		"id", "url", "title", "excerpt", "author", `public`, "modified_at",
+		"id", "version", "url", "title", "excerpt", "author", `public`, "modified_at",
 		"content", "html", "created_at", "has_content")
 	sb.From("bookmark")
 
@@ -997,6 +1058,7 @@ func (db *MySQLDatabase) SaveBookmark(ctx context.Context, bookmark model.Bookma
 		sb.Assign("public", bookmark.Public),
 		sb.Assign("modified_at", bookmark.ModifiedAt),
 		sb.Assign("has_content", bookmark.HasContent),
+		sb.Incr("version"),
 	)
 	sb.Where(sb.Equal("id", bookmark.ID))
 

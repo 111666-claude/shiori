@@ -63,6 +63,12 @@ type BookmarksDomain interface {
 	BookmarkExists(ctx context.Context, id int) (bool, error)
 	CreateBookmark(ctx context.Context, bookmark Bookmark) (*BookmarkDTO, error)
 	UpdateBookmark(ctx context.Context, bookmark Bookmark) (*BookmarkDTO, error)
+	// UpdateBookmarkWithVersion updates a bookmark with an optional optimistic
+	// concurrency precondition. When expectedVersion is non-nil, the update
+	// fails with ErrBookmarkVersionConflict if the stored version differs, and
+	// with ErrBookmarkNotFound if the bookmark no longer exists. A nil
+	// expectedVersion preserves the legacy last-write-wins behavior.
+	UpdateBookmarkWithVersion(ctx context.Context, bookmark Bookmark, expectedVersion *int) (*BookmarkDTO, error)
 	DeleteBookmarks(ctx context.Context, ids []int) error
 }
 

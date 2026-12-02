@@ -26,6 +26,11 @@ var (
 	ErrTagNameAlreadyExists     = errors.New("tag name already exists")
 )
 
+// ErrBookmarkVersionConflict is the database-layer alias of
+// model.ErrBookmarkVersionConflict, returned by conditional bookmark saves
+// when the supplied expected version no longer matches the stored row.
+var ErrBookmarkVersionConflict = model.ErrBookmarkVersionConflict
+
 // Connect connects to database based on submitted database URL.
 func Connect(ctx context.Context, dbURL string) (model.DB, error) {
 	dbU, err := url.Parse(dbURL)
