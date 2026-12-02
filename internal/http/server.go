@@ -98,6 +98,8 @@ func (s *HttpServer) Setup(cfg *config.Config, deps *dependencies.Dependencies) 
 	s.mux.HandleFunc("GET /api/tags", ToHTTPHandler(deps, legacyHandler.HandleGetTags, globalMiddleware...))
 	s.mux.HandleFunc("PUT /api/tags", ToHTTPHandler(deps, legacyHandler.HandleRenameTag, globalMiddleware...))
 	s.mux.HandleFunc("GET /api/bookmarks", ToHTTPHandler(deps, legacyHandler.HandleGetBookmarks, globalMiddleware...))
+	// Filtered Netscape export, same keyword/tags/exclude filters as GET /api/bookmarks.
+	s.mux.HandleFunc("GET /api/bookmarks/export", ToHTTPHandler(deps, handlers.HandleExportBookmarks, globalMiddleware...))
 	s.mux.HandleFunc("POST /api/bookmarks", ToHTTPHandler(deps, legacyHandler.HandleInsertBookmark, globalMiddleware...))
 	s.mux.HandleFunc("DELETE /api/bookmarks", ToHTTPHandler(deps, legacyHandler.HandleDeleteBookmark, globalMiddleware...))
 	s.mux.HandleFunc("PUT /api/bookmarks", ToHTTPHandler(deps, legacyHandler.HandleUpdateBookmark, globalMiddleware...))
@@ -181,6 +183,12 @@ func (s *HttpServer) Setup(cfg *config.Config, deps *dependencies.Dependencies) 
 	// Bookmarks CRUD
 	s.mux.HandleFunc("GET /api/v1/bookmarks", ToHTTPHandler(deps,
 		api_v1.HandleListBookmarks,
+		globalMiddleware...,
+	))
+	// Filtered Netscape HTML export. The literal "export" segment takes
+	// precedence over the /bookmarks/{id} wildcard in net/http ServeMux.
+	s.mux.HandleFunc("GET /api/v1/bookmarks/export", ToHTTPHandler(deps,
+		api_v1.HandleExportBookmarks,
 		globalMiddleware...,
 	))
 	s.mux.HandleFunc("POST /api/v1/bookmarks", ToHTTPHandler(deps,

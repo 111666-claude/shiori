@@ -825,6 +825,37 @@ paths:
       summary: Update Cache and Ebook on server.
       tags:
       - Bookmarks
+  /api/v1/bookmarks/export:
+    get:
+      parameters:
+      - description: Search keyword (same as the bookmarks list)
+        in: query
+        name: keyword
+        type: string
+      - description: Comma-separated list of tags to include
+        in: query
+        name: tags
+        type: string
+      - description: Comma-separated list of tags to exclude
+        in: query
+        name: exclude
+        type: string
+      produces:
+      - text/html
+      responses:
+        "200":
+          description: Netscape Bookmark HTML file
+          schema:
+            type: string
+        "401":
+          description: Authentication required
+        "500":
+          description: Failed to export bookmarks
+      security:
+      - ApiKeyAuth: []
+      summary: Export filtered bookmarks as Netscape HTML
+      tags:
+      - Bookmarks
   /api/v1/system/info:
     get:
       description: Get general system information like Shiori version, database, and

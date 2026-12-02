@@ -526,6 +526,56 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/bookmarks/export": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "Bookmarks"
+                ],
+                "summary": "Export filtered bookmarks as Netscape HTML",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Search keyword (same as the bookmarks list)",
+                        "name": "keyword",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated list of tags to include",
+                        "name": "tags",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated list of tags to exclude",
+                        "name": "exclude",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Netscape Bookmark HTML file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required"
+                    },
+                    "500": {
+                        "description": "Failed to export bookmarks"
+                    }
+                }
+            }
+        },
         "/api/v1/bookmarks/{id}": {
             "get": {
                 "security": [

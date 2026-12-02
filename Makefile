@@ -117,6 +117,11 @@ test-all: unittest webapp-test
 e2e:
 	$(BASH) -xe ./scripts/e2e.sh
 
+## Run HTTP Netscape export/import acceptance with the fixed bookmark set
+.PHONY: accept-export
+accept-export:
+	$(BASH) ./scripts/acceptance_export_import.sh
+
 ## Build styles
 .PHONY: styles
 styles:

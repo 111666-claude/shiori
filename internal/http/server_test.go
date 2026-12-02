@@ -235,3 +235,67 @@ func TestHttpServer_APIEndpoints(t *testing.T) {
 		require.Contains(t, string(respBody), "Authentication required")
 	})
 }
+
+// TestHttpServer_ExportRoutes verifies the permission-controlled Netscape
+// export endpoints are registered on both the v1 and legacy bookmark API
+// paths and that the literal "export" segment is not captured by the
+// /api/v1/bookmarks/{id} wildcard route.
+func TestHttpServer_ExportRoutes(t *testing.T) {
+	logger := logrus.New()
+	ctx := context.Background()
+	cfg, deps := testutil.GetTestConfigurationAndDependencies(t, ctx, logger)
+	server := NewHttpServer(logger)
+
+	s, err := server.Setup(cfg, deps)
+	require.NoError(t, err)
+
+	// Seed the fixed set and a regular (non-admin) logged-in account.
+	_, err = deps.Database().SaveBookmarks(ctx, true, testutil.FixedExportBookmarks()...)
+	require.NoError(t, err)
+
+	account, err := deps.Domains().Accounts().CreateAccount(ctx, model.AccountDTO{
+		Username: "exportuser",
+		Password: "exportpass",
+		Owner:    model.Ptr(false),
+	})
+	require.NoError(t, err)
+	token, err := deps.Domains().Auth().CreateTokenForAccount(account, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+
+	for _, path := range []string{"/api/v1/bookmarks/export", "/api/bookmarks/export"} {
+		t.Run(path+" requires authentication", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			w := httptest.NewRecorder()
+			s.mux.ServeHTTP(w, req)
+			require.Equal(t, http.StatusUnauthorized, w.Code)
+		})
+
+		t.Run(path+" streams Netscape export for logged-in user", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path+"?tags=", nil)
+			req.Header.Set(model.AuthorizationHeader, model.AuthorizationTokenType+" "+token)
+			w := httptest.NewRecorder()
+			s.mux.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+			require.Equal(t, "text/html; charset=utf-8", w.Header().Get("Content-Type"))
+			require.Contains(t, w.Header().Get("Content-Disposition"), "attachment")
+
+			body := w.Body.String()
+			require.Contains(t, body, "<!DOCTYPE NETSCAPE-Bookmark-file-1>")
+			require.Contains(t, body, "https://example.com/normal-bookmark")
+			// The injection payload must be escaped, not rendered as markup.
+			require.NotContains(t, body, `<A HREF="https://injected.example/extra">`)
+			require.Contains(t, body, `&lt;DT&gt;&lt;A HREF=&#34;https://injected.example/extra&#34;&gt;`)
+			require.True(t, strings.HasSuffix(body, "</DL>\n"))
+		})
+	}
+
+	// The v1 export path must resolve to the export handler rather than the
+	// {id} handler (which would reject "export" as a non-numeric id).
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/bookmarks/export", nil)
+	req.Header.Set(model.AuthorizationHeader, model.AuthorizationTokenType+" "+token)
+	w := httptest.NewRecorder()
+	s.mux.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Header().Get("Content-Type"), "text/html")
+}
