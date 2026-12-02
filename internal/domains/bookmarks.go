@@ -5,14 +5,53 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"sync"
 
 	"github.com/go-shiori/shiori/internal/core"
 	"github.com/go-shiori/shiori/internal/database"
 	"github.com/go-shiori/shiori/internal/model"
 )
 
+// keyedMutex serializes operations per integer key (for example a bookmark
+// ID). Different keys do not block each other.
+type keyedMutex struct {
+	mu    sync.Mutex
+	locks map[int]*sync.Mutex
+}
+
+func newKeyedMutex() *keyedMutex {
+	return &keyedMutex{locks: make(map[int]*sync.Mutex)}
+}
+
+// Lock acquires the mutex associated with key and returns a function that
+// releases it. The returned function is safe to call via defer.
+func (m *keyedMutex) Lock(key int) func() {
+	m.mu.Lock()
+	mu, ok := m.locks[key]
+	if !ok {
+		mu = &sync.Mutex{}
+		m.locks[key] = mu
+	}
+	m.mu.Unlock()
+
+	mu.Lock()
+	return mu.Unlock
+}
+
 type BookmarksDomain struct {
 	deps model.Dependencies
+
+	// refreshLocks serializes cache/archive refreshes for the same bookmark
+	// so duplicate or concurrent refresh requests cannot interleave their
+	// file replacement and metadata updates.
+	refreshLocks *keyedMutex
+}
+
+func NewBookmarksDomain(deps model.Dependencies) *BookmarksDomain {
+	return &BookmarksDomain{
+		deps:         deps,
+		refreshLocks: newKeyedMutex(),
+	}
 }
 
 func (d *BookmarksDomain) HasEbook(b *model.BookmarkDTO) bool {
@@ -116,6 +155,13 @@ func (d *BookmarksDomain) CountBookmarks(ctx context.Context, options model.Book
 }
 
 func (d *BookmarksDomain) UpdateBookmarkCache(ctx context.Context, bookmark model.BookmarkDTO, keepMetadata bool, skipExist bool) (*model.BookmarkDTO, error) {
+	// Serialize refreshes of the same bookmark. Concurrent or duplicated
+	// refresh requests for one bookmark run one at a time; the atomic storage
+	// replacement guarantees that even a failed refresh leaves the previous
+	// archive intact. Refreshes of different bookmarks remain concurrent.
+	unlock := d.refreshLocks.Lock(bookmark.ID)
+	defer unlock()
+
 	// Download data from internet
 	content, contentType, err := core.DownloadBookmark(bookmark.URL)
 	if err != nil {
@@ -308,10 +354,4 @@ func (d *BookmarksDomain) DeleteBookmarks(ctx context.Context, ids []int) error 
 	}
 
 	return nil
-}
-
-func NewBookmarksDomain(deps model.Dependencies) *BookmarksDomain {
-	return &BookmarksDomain{
-		deps: deps,
-	}
 }

@@ -158,11 +158,13 @@ func ProcessBookmark(deps model.Dependencies, req ProcessRequest) (book model.Bo
 
 	// If needed, create offline archive as well
 	if book.CreateArchive {
-		tmpFile, err := os.CreateTemp("", "archive")
+		tmpFile, err := os.CreateTemp("", "shiori-archive-*")
 		if err != nil {
 			return book, false, fmt.Errorf("failed to create temp archive: %v", err)
 		}
-		defer os.Remove(tmpFile.Name())
+		tmpName := tmpFile.Name()
+		defer os.Remove(tmpName)
+		defer tmpFile.Close()
 
 		archivalRequest := warc.ArchivalRequest{
 			URL:         book.URL,
@@ -172,15 +174,18 @@ func ProcessBookmark(deps model.Dependencies, req ProcessRequest) (book model.Bo
 			LogEnabled:  req.LogArchival,
 		}
 
-		err = warc.NewArchive(archivalRequest, tmpFile.Name())
+		err = warc.NewArchive(archivalRequest, tmpName)
 		if err != nil {
 			return book, false, fmt.Errorf("failed to create archive: %v", err)
 		}
 
 		dstPath := model.GetArchivePath(&book)
+		// WriteFile stages the complete archive next to the destination and
+		// atomically renames it into place, so a failure here leaves any
+		// previous archive at dstPath untouched.
 		err = deps.Domains().Storage().WriteFile(dstPath, tmpFile)
 		if err != nil {
-			return book, false, fmt.Errorf("failed move archive to destination `: %v", err)
+			return book, false, fmt.Errorf("failed to move archive to destination: %w", err)
 		}
 
 		book.HasArchive = true

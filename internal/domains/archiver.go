@@ -27,11 +27,14 @@ func (d *ArchiverDomain) DownloadBookmarkArchive(book model.BookmarkDTO) (*model
 		ContentType: contentType,
 	}
 
-	result, isFatalErr, err := core.ProcessBookmark(d.deps, processRequest)
+	result, _, err := core.ProcessBookmark(d.deps, processRequest)
 	content.Close()
 
-	if err != nil && isFatalErr {
-		return nil, fmt.Errorf("failed to process: %v", err)
+	if err != nil {
+		// Never report a refreshed archive as successful when processing
+		// (including the atomic archive replacement) failed. Callers use the
+		// returned error to avoid persisting updated metadata.
+		return nil, fmt.Errorf("failed to process bookmark archive: %w", err)
 	}
 
 	return &result, nil
