@@ -68,6 +68,7 @@ var mysqlMigrations = []migration{
 	newFileMigration("0.8.2", "0.8.3", "mysql/0008_set_modified_at_equal_created_at"),
 	newFileMigration("0.8.3", "0.8.4", "mysql/0009_index_for_created_at"),
 	newFileMigration("0.8.4", "0.8.5", "mysql/0010_index_for_modified_at"),
+	newFileMigration("0.8.5", "0.8.6", "mysql/0011_account_token_version"),
 }
 
 // MySQLDatabase is implementation of Database interface
@@ -641,8 +642,8 @@ func (db *MySQLDatabase) CreateAccount(ctx context.Context, account model.Accoun
 
 		// Create the account
 		result, err := tx.ExecContext(ctx, `INSERT INTO account
-			(username, password, owner, config) VALUES (?, ?, ?, ?)`,
-			account.Username, account.Password, account.Owner, account.Config)
+			(username, password, owner, config, token_version) VALUES (?, ?, ?, ?, ?)`,
+			account.Username, account.Password, account.Owner, account.Config, account.TokenVersion)
 		if err != nil {
 			return fmt.Errorf("error executing query: %w", err)
 		}
@@ -681,9 +682,9 @@ func (db *MySQLDatabase) UpdateAccount(ctx context.Context, account model.Accoun
 		}
 
 		result, err := tx.ExecContext(ctx, `UPDATE account
-			SET username = ?, password = ?, owner = ?, config = ?
+			SET username = ?, password = ?, owner = ?, config = ?, token_version = ?
 			WHERE id = ?`,
-			account.Username, account.Password, account.Owner, account.Config, account.ID)
+			account.Username, account.Password, account.Owner, account.Config, account.TokenVersion, account.ID)
 		if err != nil {
 			return fmt.Errorf("error updating account: %w", err)
 		}
@@ -708,7 +709,7 @@ func (db *MySQLDatabase) UpdateAccount(ctx context.Context, account model.Accoun
 func (db *MySQLDatabase) ListAccounts(ctx context.Context, opts model.DBListAccountsOptions) ([]model.Account, error) {
 	// Create query
 	args := []interface{}{}
-	fields := []string{"id", "username", "owner", "config"}
+	fields := []string{"id", "username", "owner", "config", "token_version"}
 	if opts.WithPassword {
 		fields = append(fields, "password")
 	}
@@ -744,7 +745,7 @@ func (db *MySQLDatabase) ListAccounts(ctx context.Context, opts model.DBListAcco
 func (db *MySQLDatabase) GetAccount(ctx context.Context, id model.DBID) (*model.Account, bool, error) {
 	account := model.Account{}
 	err := db.GetContext(ctx, &account, `SELECT
-		id, username, password, owner, config FROM account WHERE id = ?`,
+		id, username, password, owner, config, token_version FROM account WHERE id = ?`,
 		id,
 	)
 	if err != nil {

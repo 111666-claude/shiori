@@ -64,6 +64,7 @@ var sqliteMigrations = []migration{
 	newFileMigration("0.3.0", "0.4.0", "sqlite/0002_denormalize_content"),
 	newFileMigration("0.4.0", "0.5.0", "sqlite/0003_uniq_id"),
 	newFileMigration("0.5.0", "0.6.0", "sqlite/0004_created_time"),
+	newFileMigration("0.6.0", "0.7.0", "sqlite/0005_account_token_version"),
 }
 
 // SQLiteDatabase is implementation of Database interface
@@ -827,14 +828,14 @@ func (db *SQLiteDatabase) CreateAccount(ctx context.Context, account model.Accou
 
 		// Insert new account
 		query, err := tx.PrepareContext(ctx, `INSERT INTO account
-			(username, password, owner, config) VALUES (?, ?, ?, ?)
+			(username, password, owner, config, token_version) VALUES (?, ?, ?, ?, ?)
 			RETURNING id`)
 		if err != nil {
 			return fmt.Errorf("error preparing query: %w", err)
 		}
 
 		err = query.QueryRowContext(ctx,
-			account.Username, account.Password, account.Owner, account.Config).Scan(&accountID)
+			account.Username, account.Password, account.Owner, account.Config, account.TokenVersion).Scan(&accountID)
 		if err != nil {
 			return fmt.Errorf("error executing query: %w", err)
 		}
@@ -868,9 +869,9 @@ func (db *SQLiteDatabase) UpdateAccount(ctx context.Context, account model.Accou
 		}
 
 		result, err := tx.ExecContext(ctx, `UPDATE account
-			SET username = ?, password = ?, owner = ?, config = ?
+			SET username = ?, password = ?, owner = ?, config = ?, token_version = ?
 			WHERE id = ?`,
-			account.Username, account.Password, account.Owner, account.Config, account.ID)
+			account.Username, account.Password, account.Owner, account.Config, account.TokenVersion, account.ID)
 		if err != nil {
 			return fmt.Errorf("error updating account: %w", err)
 		}
@@ -895,7 +896,7 @@ func (db *SQLiteDatabase) UpdateAccount(ctx context.Context, account model.Accou
 func (db *SQLiteDatabase) ListAccounts(ctx context.Context, opts model.DBListAccountsOptions) ([]model.Account, error) {
 	// Create query
 	args := []interface{}{}
-	fields := []string{"id", "username", "owner", "config"}
+	fields := []string{"id", "username", "owner", "config", "token_version"}
 	if opts.WithPassword {
 		fields = append(fields, "password")
 	}
@@ -931,7 +932,7 @@ func (db *SQLiteDatabase) ListAccounts(ctx context.Context, opts model.DBListAcc
 func (db *SQLiteDatabase) GetAccount(ctx context.Context, id model.DBID) (*model.Account, bool, error) {
 	account := model.Account{}
 	err := db.ReaderDB().GetContext(ctx, &account, `SELECT
-		id, username, password, owner, config FROM account WHERE id = ?`,
+		id, username, password, owner, config, token_version FROM account WHERE id = ?`,
 		id,
 	)
 	if err != nil {

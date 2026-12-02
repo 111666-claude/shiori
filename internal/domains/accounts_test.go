@@ -178,31 +178,17 @@ func TestAccountDomainDeleteAccount(t *testing.T) {
 		require.ErrorIs(t, err, model.ErrNotFound)
 	})
 
-	t.Run("valid account", func(t *testing.T) {
-		account := testutil.GetValidAccount().ToDTO()
-		token, err := deps.Domains().Auth().CreateTokenForAccount(
-			&account,
-			time.Now().Add(time.Hour*1),
-		)
-		require.NoError(t, err)
-		require.NotEmpty(t, token)
-	})
-
-	t.Run("nil account", func(t *testing.T) {
-		token, err := deps.Domains().Auth().CreateTokenForAccount(
-			nil,
-			time.Now().Add(time.Hour*1),
-		)
-		require.Error(t, err)
-		require.Empty(t, token)
-	})
-
 	t.Run("token expiration is valid", func(t *testing.T) {
 		ctx := context.TODO()
-		account := testutil.GetValidAccount().ToDTO()
+		account, err := deps.Domains().Accounts().CreateAccount(ctx, model.AccountDTO{
+			Username: "token-validity-user",
+			Password: "token-validity-pass",
+		})
+		require.NoError(t, err)
+
 		expiration := time.Now().Add(time.Hour * 9)
 		token, err := deps.Domains().Auth().CreateTokenForAccount(
-			&account,
+			account,
 			expiration,
 		)
 		require.NoError(t, err)

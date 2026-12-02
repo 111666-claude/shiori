@@ -30,8 +30,13 @@ func TestAuthMiddleware(t *testing.T) {
 	})
 
 	t.Run("test authorization header", func(t *testing.T) {
-		account := testutil.GetValidAccount().ToDTO()
-		token, err := deps.Domains().Auth().CreateTokenForAccount(&account, time.Now().Add(time.Minute))
+		account, err := deps.Domains().Accounts().CreateAccount(context.TODO(), model.AccountDTO{
+			Username: "header-user",
+			Password: "header-pass",
+		})
+		require.NoError(t, err)
+
+		token, err := deps.Domains().Auth().CreateTokenForAccount(account, time.Now().Add(time.Minute))
 		require.NoError(t, err)
 
 		w := httptest.NewRecorder()
@@ -46,8 +51,13 @@ func TestAuthMiddleware(t *testing.T) {
 	})
 
 	t.Run("test authorization cookie", func(t *testing.T) {
-		account := model.AccountDTO{Username: "shiori"}
-		token, err := deps.Domains().Auth().CreateTokenForAccount(&account, time.Now().Add(time.Minute))
+		account, err := deps.Domains().Accounts().CreateAccount(context.TODO(), model.AccountDTO{
+			Username: "cookie-user",
+			Password: "cookie-pass",
+		})
+		require.NoError(t, err)
+
+		token, err := deps.Domains().Auth().CreateTokenForAccount(account, time.Now().Add(time.Minute))
 		require.NoError(t, err)
 
 		w := httptest.NewRecorder()

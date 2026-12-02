@@ -10,11 +10,12 @@ import (
 
 // Account is the database representation for account.
 type Account struct {
-	ID       DBID       `db:"id"       json:"id"`
-	Username string     `db:"username" json:"username"`
-	Password string     `db:"password" json:"password,omitempty"`
-	Owner    bool       `db:"owner"    json:"owner"`
-	Config   UserConfig `db:"config"               json:"config"`
+	ID           DBID       `db:"id"            json:"id"`
+	Username     string     `db:"username"      json:"username"`
+	Password     string     `db:"password"      json:"password,omitempty"`
+	Owner        bool       `db:"owner"         json:"owner"`
+	Config       UserConfig `db:"config"        json:"config"`
+	TokenVersion int        `db:"token_version" json:"token_version"`
 }
 
 type UserConfig struct {
@@ -52,20 +53,22 @@ func (a Account) ToDTO() AccountDTO {
 	config := a.Config
 
 	return AccountDTO{
-		ID:       a.ID,
-		Username: a.Username,
-		Owner:    &owner,
-		Config:   &config,
+		ID:           a.ID,
+		Username:     a.Username,
+		Owner:        &owner,
+		Config:       &config,
+		TokenVersion: a.TokenVersion,
 	}
 }
 
 // AccountDTO is data transfer object for Account.
 type AccountDTO struct {
-	ID       DBID        `json:"id"`
-	Username string      `json:"username"`
-	Password string      `json:"password,omitempty"` // Used only to store, not to retrieve
-	Owner    *bool       `json:"owner"`
-	Config   *UserConfig `json:"config"`
+	ID           DBID        `json:"id"`
+	Username     string      `json:"username"`
+	Password     string      `json:"password,omitempty"` // Used only to store, not to retrieve
+	Owner        *bool       `json:"owner"`
+	Config       *UserConfig `json:"config"`
+	TokenVersion int         `json:"token_version"`
 }
 
 func (adto *AccountDTO) IsOwner() bool {

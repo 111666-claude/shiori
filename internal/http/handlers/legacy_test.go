@@ -16,7 +16,24 @@ import (
 // SetFakeAuthorizationHeader sets a fake authorization header for the request in order to have
 // a valid session. If we don't set this the `validateSession` function will return an error.
 func SetFakeAuthorizationHeader(t *testing.T, deps model.Dependencies, c model.WebContext) {
-	token, err := deps.Domains().Auth().CreateTokenForAccount(c.GetAccount(), time.Now().Add(time.Hour))
+	t.Helper()
+
+	// Token verification is backed by the database, so the request's account
+	// has to be persisted before a token can be issued for it.
+	account := c.GetAccount()
+	username := fmt.Sprintf("%s-%s", account.Username, t.Name())
+	_, err := deps.Domains().Accounts().CreateAccount(context.Background(), model.AccountDTO{
+		Username: username,
+		Password: "fake-pass",
+		Owner:    account.Owner,
+	})
+	require.NoError(t, err)
+
+	storedAccount, err := deps.Domains().Accounts().GetAccountByUsername(context.Background(), username)
+	require.NoError(t, err)
+	c.SetAccount(storedAccount)
+
+	token, err := deps.Domains().Auth().CreateTokenForAccount(storedAccount, time.Now().Add(time.Hour))
 	require.NoError(t, err)
 	c.Request().Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
 }

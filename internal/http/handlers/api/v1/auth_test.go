@@ -51,9 +51,10 @@ func TestHandleLogin(t *testing.T) {
 		ctx := context.Background()
 		_, deps := testutil.GetTestConfigurationAndDependencies(t, ctx, logger)
 
-		account := testutil.GetValidAccount().ToDTO()
-		account.Password = "test"
-		_, err := deps.Domains().Accounts().CreateAccount(context.Background(), account)
+		_, err := deps.Domains().Accounts().CreateAccount(context.Background(), model.AccountDTO{
+			Username: "test",
+			Password: "test",
+		})
 		require.NoError(t, err)
 
 		body := `{
@@ -85,12 +86,13 @@ func TestHandleRefreshToken(t *testing.T) {
 	})
 
 	t.Run("successful refresh", func(t *testing.T) {
-		account := testutil.GetValidAccount().ToDTO()
-		account.Password = "test"
-		_, err := deps.Domains().Accounts().CreateAccount(context.Background(), account)
+		account, err := deps.Domains().Accounts().CreateAccount(context.Background(), model.AccountDTO{
+			Username: "test",
+			Password: "test",
+		})
 		require.NoError(t, err)
 
-		w := testutil.PerformRequest(deps, HandleRefreshToken, "POST", "/refresh", testutil.WithAccount(&account))
+		w := testutil.PerformRequest(deps, HandleRefreshToken, "POST", "/refresh", testutil.WithAccount(account))
 		require.Equal(t, http.StatusAccepted, w.Code)
 
 		response := testutil.NewTestResponseFromRecorder(w)

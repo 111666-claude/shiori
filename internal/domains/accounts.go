@@ -116,6 +116,10 @@ func (d *AccountsDomain) UpdateAccount(ctx context.Context, account model.Accoun
 			return nil, fmt.Errorf("error hashing provided password: %w", err)
 		}
 		storedAccount.Password = string(hashedPassword)
+
+		// Invalidate every token issued before this password change. The value
+		// is persisted, so the revocation survives service restarts.
+		storedAccount.TokenVersion++
 	}
 
 	if account.Username != "" {

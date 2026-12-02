@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -184,10 +185,13 @@ func TestHttpServer_Middleware(t *testing.T) {
 
 				if route.auth {
 					// Create a non-admin user token
-					account := testutil.GetValidAccount()
-					account.Owner = false // Ensure not admin
-					accountDTO := account.ToDTO()
-					token, err := deps.Domains().Auth().CreateTokenForAccount(&accountDTO, time.Now().Add(time.Hour))
+					account, err := deps.Domains().Accounts().CreateAccount(ctx, model.AccountDTO{
+						Username: "non-admin",
+						Password: "non-admin-pass",
+						Owner:    model.Ptr(false),
+					})
+					require.NoError(t, err)
+					token, err := deps.Domains().Auth().CreateTokenForAccount(account, time.Now().Add(time.Hour))
 					require.NoError(t, err)
 					req.Header.Set(model.AuthorizationHeader, model.AuthorizationTokenType+" "+token)
 				}
@@ -230,4 +234,112 @@ func TestHttpServer_APIEndpoints(t *testing.T) {
 		respBody, _ := io.ReadAll(w.Body)
 		require.Contains(t, string(respBody), "Authentication required")
 	})
+}
+
+// loginResponse mirrors the login endpoint response envelope.
+type loginResponse struct {
+	Message struct {
+		Token      string `json:"token"`
+		Expiration int64  `json:"expires"`
+	} `json:"message"`
+}
+
+func doJSONRequest(t *testing.T, s *HttpServer, method, path, body string, token string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, reader)
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set(model.AuthorizationHeader, model.AuthorizationTokenType+" "+token)
+	}
+
+	w := httptest.NewRecorder()
+	s.mux.ServeHTTP(w, req)
+	return w
+}
+
+// TestHttpServer_PasswordChangeRevokesSessions drives the full HTTP stack:
+// login, token usage, password change, old-token rejection and re-login.
+func TestHttpServer_PasswordChangeRevokesSessions(t *testing.T) {
+	logger := logrus.New()
+	ctx := context.Background()
+	cfg, deps := testutil.GetTestConfigurationAndDependencies(t, ctx, logger)
+	server := NewHttpServer(logger)
+
+	s, err := server.Setup(cfg, deps)
+	require.NoError(t, err)
+
+	// Two fixed accounts so cross-account isolation can be observed over HTTP.
+	_, err = deps.Domains().Accounts().CreateAccount(ctx, model.AccountDTO{
+		Username: "alice",
+		Password: "alice-pass",
+	})
+	require.NoError(t, err)
+	_, err = deps.Domains().Accounts().CreateAccount(ctx, model.AccountDTO{
+		Username: "bob",
+		Password: "bob-pass",
+	})
+	require.NoError(t, err)
+
+	login := func(username, password string) string {
+		w := doJSONRequest(t, s, "POST", "/api/v1/auth/login",
+			fmt.Sprintf(`{"username": %q, "password": %q}`, username, password), "")
+		require.Equalf(t, http.StatusOK, w.Code, "login for %s failed: %s", username, w.Body.String())
+
+		var resp loginResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		require.NotEmpty(t, resp.Message.Token)
+		return resp.Message.Token
+	}
+
+	// Two tokens previously issued for alice and one for bob.
+	aliceTokenOne := login("alice", "alice-pass")
+	aliceTokenTwo := login("alice", "alice-pass")
+	bobToken := login("bob", "bob-pass")
+
+	// All sessions can access their own account.
+	w := doJSONRequest(t, s, "GET", "/api/v1/auth/me", "", aliceTokenOne)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), "alice")
+	w = doJSONRequest(t, s, "GET", "/api/v1/auth/me", "", bobToken)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), "bob")
+
+	// A profile-only update (config, no password) leaves alice's tokens valid.
+	w = doJSONRequest(t, s, "PATCH", "/api/v1/auth/account",
+		`{"config": {"Theme": "dark"}}`, aliceTokenOne)
+	require.Equal(t, http.StatusOK, w.Code)
+	w = doJSONRequest(t, s, "GET", "/api/v1/auth/me", "", aliceTokenTwo)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// Alice changes her password: both old tokens stop working, even though
+	// neither has expired.
+	w = doJSONRequest(t, s, "PATCH", "/api/v1/auth/account",
+		`{"old_password": "alice-pass", "new_password": "alice-new-pass"}`, aliceTokenOne)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	w = doJSONRequest(t, s, "GET", "/api/v1/auth/me", "", aliceTokenOne)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	w = doJSONRequest(t, s, "GET", "/api/v1/auth/me", "", aliceTokenTwo)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+
+	// Bob's session is untouched.
+	w = doJSONRequest(t, s, "GET", "/api/v1/auth/me", "", bobToken)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), "bob")
+
+	// The old password no longer works...
+	w = doJSONRequest(t, s, "POST", "/api/v1/auth/login",
+		`{"username": "alice", "password": "alice-pass"}`, "")
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	// ...while a login with the new password issues a fully working token.
+	newAliceToken := login("alice", "alice-new-pass")
+	w = doJSONRequest(t, s, "GET", "/api/v1/auth/me", "", newAliceToken)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), "alice")
 }
