@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+	<base href="$$.RootPath$$">
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Reading lists · Shiori editor</title>
+	<link rel="icon" type="image/png" href="assets/res/favicon-32x32.png" sizes="32x32">
+	<style>
+		:root {
+			--bg: #f6f7f9; --card: #fff; --text: #1f2933; --muted: #64707d;
+			--accent: #2f6fed; --accent-soft: #e8f0fe; --border: #e3e7ee;
+			--danger: #d64545; --danger-soft: #fdecec; --ok: #1f9d63;
+		}
+		* { box-sizing: border-box; }
+		body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+			background: var(--bg); color: var(--text); line-height: 1.5; font-size: 14px; }
+		a { color: var(--accent); text-decoration: none; }
+		a:hover { text-decoration: underline; }
+		.topbar { background: var(--card); border-bottom: 1px solid var(--border); padding: 12px 20px;
+			display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+		.topbar h1 { font-size: 18px; margin: 0; flex: 1; }
+		.topbar .nav-links { display: flex; gap: 14px; font-size: 13px; }
+		.wrap { max-width: 1180px; margin: 24px auto; padding: 0 20px; display: grid;
+			grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
+		@media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } }
+		.panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+		.panel h2 { font-size: 15px; margin: 0 0 12px; }
+		button, input, textarea, select { font: inherit; }
+		button { cursor: pointer; border-radius: 8px; border: 1px solid var(--border); background: #fff;
+			padding: 7px 12px; color: var(--text); }
+		button:hover { border-color: var(--accent); }
+		button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+		button.primary:hover { filter: brightness(1.05); }
+		button.danger { color: var(--danger); border-color: #f0c4c4; background: var(--danger-soft); }
+		button.small { padding: 3px 8px; font-size: 12px; }
+		button:disabled { opacity: .5; cursor: not-allowed; }
+		input[type=text], textarea, input[type=password], input[type=search] {
+			width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: #fff; color: var(--text); }
+		input:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+		label.field { display: block; margin-bottom: 10px; font-weight: 600; font-size: 13px; }
+		label.field input, label.field textarea { margin-top: 4px; font-weight: 400; }
+		.row { display: flex; gap: 8px; align-items: center; }
+		.list-item { display: block; width: 100%; text-align: left; padding: 10px 12px; margin-bottom: 8px;
+			border-radius: 10px; border: 1px solid var(--border); background: #fff; }
+		.list-item.active { border-color: var(--accent); background: var(--accent-soft); }
+		.list-item .t { font-weight: 600; display: block; }
+		.list-item .s { font-size: 12px; color: var(--muted); }
+		.entry-row { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--border);
+			border-radius: 10px; margin-bottom: 8px; background: #fff; }
+		.entry-pos { width: 26px; height: 26px; border-radius: 8px; background: var(--accent-soft); color: var(--accent);
+			font-weight: 700; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; font-size: 13px; }
+		.entry-main { flex: 1; min-width: 0; }
+		.entry-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		.entry-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		.pub-tag { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+		.pub-tag.public { background: #e3f6ec; color: var(--ok); }
+		.pub-tag.private { background: var(--danger-soft); color: var(--danger); }
+		.entry-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+		.toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+		.msg { border-radius: 8px; padding: 9px 12px; margin-bottom: 12px; font-size: 13px; display: none; }
+		.msg.error { display: block; background: var(--danger-soft); color: var(--danger); border: 1px solid #f0c4c4; }
+		.msg.ok { display: block; background: #e3f6ec; color: var(--ok); border: 1px solid #bfe8d2; }
+		.muted { color: var(--muted); }
+		.hidden { display: none !important; }
+		.dialog-backdrop { position: fixed; inset: 0; background: rgba(20, 28, 40, .45); display: flex;
+			align-items: center; justify-content: center; padding: 20px; z-index: 50; }
+		.dialog { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 640px; max-height: 80vh;
+			display: flex; flex-direction: column; gap: 12px; }
+		.dialog h3 { margin: 0; }
+		.picker-results { overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+		.picker-row { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+		.picker-row:last-child { border-bottom: none; }
+		.picker-row.selected { background: var(--accent-soft); }
+		.spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border);
+			border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+		@keyframes spin { to { transform: rotate(360deg); } }
+		.login-box { max-width: 380px; margin: 80px auto; }
+		.version-pill { font-size: 12px; color: var(--muted); }
+	</style>
+</head>
+
+<body>
+	<div class="topbar">
+		<h1>📚 Reading lists · editor</h1>
+		<div class="nav-links">
+			<a href="$$.RootPath$$lists" target="_blank">Public index ↗</a>
+			<a href="$$.RootPath$$" target="_blank">Shiori home ↗</a>
+			<button class="small" id="logout-btn" type="button">Log out</button>
+		</div>
+	</div>
+
+	<!-- Login panel (shown when no valid editor session) -->
+	<div id="login-panel" class="wrap hidden">
+		<div class="panel login-box" style="grid-column: 1 / -1;">
+			<h2>Editor sign in</h2>
+			<p class="muted">Reading lists can be maintained by any authenticated Shiori account.</p>
+			<div id="login-msg" class="msg"></div>
+			<label class="field">Username
+				<input type="text" id="login-username" autocomplete="username" value="shiori">
+			</label>
+			<label class="field">Password
+				<input type="password" id="login-password" autocomplete="current-password">
+			</label>
+			<button class="primary" id="login-btn" type="button">Sign in</button>
+		</div>
+	</div>
+
+	<!-- Main editor -->
+	<div id="app-panel" class="wrap hidden">
+		<section class="panel">
+			<h2>Lists</h2>
+			<div id="lists-msg" class="msg"></div>
+			<div class="row" style="margin-bottom: 12px;">
+				<input type="text" id="new-list-title" placeholder="New list title (e.g. Public research papers)">
+				<button class="primary" id="new-list-btn" type="button">New</button>
+			</div>
+			<div id="lists-container"></div>
+		</section>
+
+		<section class="panel">
+			<div id="editor-msg" class="msg"></div>
+			<div id="editor-empty" class="muted">Select a list or create a new one to curate bookmarks.</div>
+
+			<div id="editor" class="hidden">
+				<label class="field">Title
+					<input type="text" id="edit-title">
+				</label>
+				<label class="field">Description
+					<textarea id="edit-description" rows="2"></textarea>
+				</label>
+				<label class="field">Public slug (stable URL: /lists/&lt;slug&gt;)
+					<input type="text" id="edit-slug" pattern="[a-z0-9-]+">
+				</label>
+				<div class="toolbar">
+					<button class="primary" id="save-meta-btn" type="button">Save details</button>
+					<span class="version-pill" id="version-pill"></span>
+					<a id="public-link" href="#" target="_blank">Open public page ↗</a>
+					<span style="flex:1"></span>
+					<button class="danger" id="delete-list-btn" type="button">Delete list</button>
+				</div>
+
+				<h2 style="margin-top: 18px;">Curated order <span class="muted" id="items-count"></span></h2>
+				<p class="muted" style="margin-top:0;">Use ↑/↓ to reorder, then <strong>Save order</strong>.
+					If another editor changed the list meanwhile, the save is rejected and the page reloads the latest order.</p>
+				<div class="toolbar">
+					<button class="primary" id="add-bookmarks-btn" type="button">+ Add existing bookmarks</button>
+					<button id="save-order-btn" type="button">Save order</button>
+					<button id="reload-btn" type="button">Reload</button>
+					<span id="order-state" class="version-pill"></span>
+				</div>
+				<div id="items-container"></div>
+			</div>
+		</section>
+	</div>
+
+	<!-- Bookmark picker dialog -->
+	<div id="picker-backdrop" class="dialog-backdrop hidden">
+		<div class="dialog" role="dialog" aria-modal="true" aria-label="Add bookmarks">
+			<h3>Select existing bookmarks</h3>
+			<div class="row">
+				<input type="search" id="picker-search" placeholder="Search bookmarks by title or URL…">
+				<button id="picker-search-btn" type="button">Search</button>
+			</div>
+			<div class="picker-results" id="picker-results">
+				<div class="picker-row muted">Type a keyword and search.</div>
+			</div>
+			<div class="row" style="justify-content: flex-end;">
+				<button id="picker-cancel-btn" type="button">Cancel</button>
+				<button class="primary" id="picker-confirm-btn" type="button">Add selected</button>
+			</div>
+		</div>
+	</div>
+
+	<script>
+		window.__SHIORI_ROOT__ = "$$.RootPath$$";
+	</script>
+	<script type="module" src="assets/js/reading-lists-manage.js"></script>
+</body>
+
+</html>

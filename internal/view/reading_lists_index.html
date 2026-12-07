@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+	<base href="$$.RootPath$$">
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Reading lists · Shiori</title>
+	<link rel="icon" type="image/png" href="assets/res/favicon-32x32.png" sizes="32x32">
+	<style>
+		:root {
+			--bg: #f6f7f9;
+			--card: #ffffff;
+			--text: #1f2933;
+			--muted: #64707d;
+			--accent: #2f6fed;
+			--accent-soft: #e8f0fe;
+			--border: #e3e7ee;
+		}
+		* { box-sizing: border-box; }
+		body {
+			margin: 0;
+			font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+			background: var(--bg);
+			color: var(--text);
+			line-height: 1.55;
+		}
+		a { color: var(--accent); text-decoration: none; }
+		a:hover { text-decoration: underline; }
+		.page { max-width: 860px; margin: 0 auto; padding: 40px 20px 64px; }
+		header.page-header { margin-bottom: 28px; }
+		header.page-header h1 { margin: 0 0 6px; font-size: 32px; }
+		header.page-header p { margin: 0; color: var(--muted); }
+		.list-card {
+			display: block;
+			background: var(--card);
+			border: 1px solid var(--border);
+			border-radius: 14px;
+			padding: 22px 24px;
+			margin-bottom: 14px;
+			color: inherit;
+			transition: border-color .15s ease, box-shadow .15s ease;
+		}
+		.list-card:hover { border-color: var(--accent); box-shadow: 0 4px 16px rgba(31, 41, 51, .06); text-decoration: none; }
+		.list-card h2 { margin: 0 0 6px; font-size: 21px; color: var(--text); }
+		.list-card .description { color: var(--muted); font-size: 14px; margin: 0 0 10px; white-space: pre-wrap; }
+		.meta { font-size: 13px; color: var(--muted); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+		.badge { background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 2px 12px; font-weight: 600; }
+		.empty { background: var(--card); border: 1px dashed var(--border); border-radius: 14px; padding: 44px 24px; text-align: center; color: var(--muted); }
+		.page-footer { margin-top: 36px; text-align: center; font-size: 13px; color: var(--muted); }
+	</style>
+</head>
+
+<body>
+	<main class="page">
+		<header class="page-header">
+			<h1>Reading lists</h1>
+			<p>Curated, ordered collections of public bookmarks.</p>
+		</header>
+
+		$$if .Lists$$
+			$$range .Lists$$
+			<a class="list-card" href="$$$.RootPath$$lists/$$.Slug$$">
+				<h2 dir="auto">$$.Title$$</h2>
+				$$if .Description$$<p class="description" dir="auto">$$.Description$$</p>$$end$$
+				<div class="meta">
+					<span class="badge">$$.PublicItemCount$$ public bookmark(s)</span>
+					<span>Updated $$.UpdatedAt$$</span>
+				</div>
+			</a>
+			$$end$$
+		$$else$$
+			<div class="empty">No public reading lists have been published yet.</div>
+		$$end$$
+
+		<footer class="page-footer">
+			Curated with <a href="$$.RootPath$$">Shiori</a>
+		</footer>
+	</main>
+</body>
+
+</html>

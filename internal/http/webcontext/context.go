@@ -3,6 +3,7 @@ package webcontext
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
 // WebContext wraps the standard request and response writer
@@ -57,4 +58,17 @@ func (c *WebContext) GetRequestID() string {
 func (c *WebContext) SetRequestID(id string) {
 	ctx := context.WithValue(c.request.Context(), requestIDKey, id)
 	c.request = c.request.WithContext(ctx)
+}
+
+// SetStartTime stores the request start time in the request context so
+// per-request timing state never lives on a shared middleware instance.
+func (c *WebContext) SetStartTime(t time.Time) {
+	ctx := context.WithValue(c.request.Context(), startTimeKey, t)
+	c.request = c.request.WithContext(ctx)
+}
+
+// StartTime returns the stored request start time, if any.
+func (c *WebContext) StartTime() (time.Time, bool) {
+	t, ok := c.request.Context().Value(startTimeKey).(time.Time)
+	return t, ok
 }

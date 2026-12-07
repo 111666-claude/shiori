@@ -101,6 +101,41 @@ type DB interface {
 
 	// BookmarkExists checks if a bookmark with the given ID exists in the database
 	BookmarkExists(ctx context.Context, bookmarkID int) (bool, error)
+
+	// CreateReadingList creates a public reading list and its ordered items
+	// in a single atomic transaction. bookmarkIDs defines the initial curation
+	// order and all referenced bookmarks must exist.
+	CreateReadingList(ctx context.Context, list ReadingList, bookmarkIDs []int) (ReadingList, error)
+
+	// GetReadingList fetches a reading list by its numeric ID.
+	GetReadingList(ctx context.Context, id int) (ReadingList, bool, error)
+
+	// GetReadingListBySlug fetches a reading list by its stable public slug.
+	GetReadingListBySlug(ctx context.Context, slug string) (ReadingList, bool, error)
+
+	// ListReadingLists returns all reading lists ordered by most recently updated.
+	ListReadingLists(ctx context.Context) ([]ReadingList, error)
+
+	// GetReadingListItems returns the ordered membership rows of a list.
+	GetReadingListItems(ctx context.Context, listID int) ([]ReadingListItemRow, error)
+
+	// CountPublicReadingListItems returns how many of a list's entries currently
+	// reference a public bookmark.
+	CountPublicReadingListItems(ctx context.Context, listID int) (int, error)
+
+	// UpdateReadingListMetadata atomically updates title, description and slug
+	// only when expectedVersion matches the stored version. On success the
+	// version is incremented and the updated list is returned.
+	UpdateReadingListMetadata(ctx context.Context, id, expectedVersion int, title, description, slug string) (ReadingList, error)
+
+	// ReplaceReadingListItems atomically replaces the whole ordered membership
+	// of a list and increments its version, but only when expectedVersion
+	// matches. Every bookmark ID must exist. The returned list carries the
+	// new version.
+	ReplaceReadingListItems(ctx context.Context, listID, expectedVersion int, bookmarkIDs []int) (ReadingList, error)
+
+	// DeleteReadingList removes a list and all of its items (via cascade).
+	DeleteReadingList(ctx context.Context, id int) error
 }
 
 // DBOrderMethod is the order method for getting bookmarks

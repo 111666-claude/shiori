@@ -30,12 +30,13 @@ func (d *Dependencies) Database() model.DB {
 }
 
 type domains struct {
-	auth      model.AuthDomain
-	accounts  model.AccountsDomain
-	bookmarks model.BookmarksDomain
-	archiver  model.ArchiverDomain
-	storage   model.StorageDomain
-	tags      model.TagsDomain
+	auth         model.AuthDomain
+	accounts     model.AccountsDomain
+	bookmarks    model.BookmarksDomain
+	archiver     model.ArchiverDomain
+	storage      model.StorageDomain
+	tags         model.TagsDomain
+	readingLists model.ReadingListsDomain
 }
 
 func (d *domains) Auth() model.AuthDomain                       { return d.auth }
@@ -50,6 +51,12 @@ func (d *domains) Storage() model.StorageDomain                 { return d.stora
 func (d *domains) SetStorage(storage model.StorageDomain)       { d.storage = storage }
 func (d *domains) Tags() model.TagsDomain                       { return d.tags }
 func (d *domains) SetTags(tags model.TagsDomain)                { d.tags = tags }
+func (d *domains) ReadingLists() model.ReadingListsDomain {
+	return d.readingLists
+}
+func (d *domains) SetReadingLists(readingLists model.ReadingListsDomain) {
+	d.readingLists = readingLists
+}
 
 var _ model.DomainDependencies = (*domains)(nil)
 

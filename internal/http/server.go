@@ -186,6 +186,56 @@ func (s *HttpServer) Setup(cfg *config.Config, deps *dependencies.Dependencies) 
 		globalMiddleware...,
 	))
 
+	// Reading lists (curated public collections)
+	// Anonymous public reads — project only bookmarks that are still public.
+	s.mux.HandleFunc("GET /api/v1/public/reading-lists", ToHTTPHandler(deps,
+		api_v1.HandleListPublicReadingLists,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("GET /api/v1/public/reading-lists/{slug}", ToHTTPHandler(deps,
+		api_v1.HandleGetPublicReadingList,
+		globalMiddleware...,
+	))
+	// Editor management — authentication and edit permission enforced in handlers.
+	s.mux.HandleFunc("GET /api/v1/reading-lists", ToHTTPHandler(deps,
+		api_v1.HandleListReadingLists,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("POST /api/v1/reading-lists", ToHTTPHandler(deps,
+		api_v1.HandleCreateReadingList,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("GET /api/v1/reading-lists/{id}", ToHTTPHandler(deps,
+		api_v1.HandleGetReadingList,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("PATCH /api/v1/reading-lists/{id}", ToHTTPHandler(deps,
+		api_v1.HandleUpdateReadingList,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("PUT /api/v1/reading-lists/{id}/items", ToHTTPHandler(deps,
+		api_v1.HandleReorderReadingListItems,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("DELETE /api/v1/reading-lists/{id}", ToHTTPHandler(deps,
+		api_v1.HandleDeleteReadingList,
+		globalMiddleware...,
+	))
+
+	// Server-rendered public reading list pages and the editor management page.
+	s.mux.HandleFunc("GET /lists", ToHTTPHandler(deps,
+		handlers.HandleReadingListsIndexPage,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("GET /lists/{slug}", ToHTTPHandler(deps,
+		handlers.HandleReadingListPage,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("GET /manage/reading-lists", ToHTTPHandler(deps,
+		handlers.HandleReadingListsManagePage,
+		globalMiddleware...,
+	))
+
 	s.server = &http.Server{
 		Addr:    fmt.Sprintf("%s%d", cfg.Http.Address, cfg.Http.Port),
 		Handler: s.mux,

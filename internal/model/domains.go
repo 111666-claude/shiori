@@ -58,3 +58,17 @@ type TagsDomain interface {
 	DeleteTag(ctx context.Context, id int) error
 	TagExists(ctx context.Context, id int) (bool, error)
 }
+
+// ReadingListsDomain manages public curated reading lists and their ordered
+// bookmark membership. All write operations use version-based optimistic
+// concurrency; public reads project only bookmarks that are still public.
+type ReadingListsDomain interface {
+	CreateList(ctx context.Context, input ReadingListCreateInput) (*ReadingListDetail, error)
+	GetDetail(ctx context.Context, id int) (*ReadingListDetail, error)
+	ListSummaries(ctx context.Context) ([]ReadingListSummary, error)
+	GetPublicBySlug(ctx context.Context, slug string) (*PublicReadingList, error)
+	ListPublicSummaries(ctx context.Context) ([]PublicReadingListSummary, error)
+	UpdateMetadata(ctx context.Context, id, expectedVersion int, title, description, slug string) (*ReadingListDetail, error)
+	ReplaceItems(ctx context.Context, id, expectedVersion int, bookmarkIDs []int) (*ReadingListDetail, error)
+	Delete(ctx context.Context, id int) error
+}

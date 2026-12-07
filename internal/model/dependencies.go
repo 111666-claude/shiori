@@ -27,4 +27,6 @@ type DomainDependencies interface {
 	SetStorage(storage StorageDomain)
 	Tags() TagsDomain
 	SetTags(tags TagsDomain)
+	ReadingLists() ReadingListsDomain
+	SetReadingLists(readingLists ReadingListsDomain)
 }

@@ -28,6 +28,24 @@ const routes: Array<RouteRecordRaw> = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/reading-lists',
+    name: 'reading-lists',
+    component: () => import('../views/ReadingListsView.vue'),
+    meta: { requiresAuth: true }
+  },
+  // Anonymous public reading list pages (the server also renders these paths
+  // server-side; these routes power in-app navigation inside the V2 UI).
+  {
+    path: '/lists',
+    name: 'public-reading-lists',
+    component: () => import('../views/PublicReadingListsView.vue')
+  },
+  {
+    path: '/lists/:slug',
+    name: 'public-reading-list',
+    component: () => import('../views/PublicReadingListView.vue')
+  },
+  {
     path: '/folders',
     name: 'folders',
     component: () => import('../views/FoldersView.vue'),
