@@ -101,6 +101,34 @@ type DB interface {
 
 	// BookmarkExists checks if a bookmark with the given ID exists in the database
 	BookmarkExists(ctx context.Context, bookmarkID int) (bool, error)
+
+	// CreateAutoTagRule creates a new auto tag rule in the database.
+	CreateAutoTagRule(ctx context.Context, rule AutoTagRule) (AutoTagRule, error)
+
+	// GetAutoTagRule fetches an auto tag rule (with its tag name) by ID.
+	GetAutoTagRule(ctx context.Context, id int) (AutoTagRuleDTO, bool, error)
+
+	// ListAutoTagRules fetches all auto tag rules (with their tag names).
+	ListAutoTagRules(ctx context.Context) ([]AutoTagRuleDTO, error)
+
+	// UpdateAutoTagRule updates an auto tag rule, bumping its version.
+	UpdateAutoTagRule(ctx context.Context, rule AutoTagRule) error
+
+	// DeleteAutoTagRule removes an auto tag rule from the database.
+	DeleteAutoTagRule(ctx context.Context, id int) error
+
+	// ListBookmarkURLs fetches the ID, URL and title of every bookmark.
+	ListBookmarkURLs(ctx context.Context) ([]BookmarkURL, error)
+
+	// GetBookmarkIDsWithTag returns the subset of bookmarkIDs that already
+	// have the given tag associated.
+	GetBookmarkIDsWithTag(ctx context.Context, tagID int, bookmarkIDs []int) ([]int, error)
+
+	// ApplyAutoTagRuleBatch associates the rule's tag with the given
+	// bookmarks inside a single transaction. The whole batch is rolled back
+	// if the rule's stored version no longer matches expectedVersion or if
+	// any insert fails, so a failed batch never leaves a partial set of tags.
+	ApplyAutoTagRuleBatch(ctx context.Context, ruleID int, expectedVersion int, bookmarkIDs []int) error
 }
 
 // DBOrderMethod is the order method for getting bookmarks

@@ -27,4 +27,6 @@ type DomainDependencies interface {
 	SetStorage(storage StorageDomain)
 	Tags() TagsDomain
 	SetTags(tags TagsDomain)
+	AutoTagRules() AutoTagRulesDomain
+	SetAutoTagRules(autoTagRules AutoTagRulesDomain)
 }

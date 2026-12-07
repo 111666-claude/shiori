@@ -68,6 +68,7 @@ var mysqlMigrations = []migration{
 	newFileMigration("0.8.2", "0.8.3", "mysql/0008_set_modified_at_equal_created_at"),
 	newFileMigration("0.8.3", "0.8.4", "mysql/0009_index_for_created_at"),
 	newFileMigration("0.8.4", "0.8.5", "mysql/0010_index_for_modified_at"),
+	newFileMigration("0.8.5", "0.8.6", "mysql/0011_auto_tag_rules"),
 }
 
 // MySQLDatabase is implementation of Database interface
@@ -222,6 +223,12 @@ func (db *MySQLDatabase) SaveBookmarks(ctx context.Context, create bool, bookmar
 					book.Public, book.Content, book.HTML, book.ModifiedAt, book.ID)
 			}
 			if err != nil {
+				return errors.WithStack(err)
+			}
+
+			// Apply auto tag rules matching this bookmark's URL. Runs inside
+			// the same transaction so a failure aborts the whole save.
+			if err := db.appendAutoTags(ctx, tx, &book); err != nil {
 				return errors.WithStack(err)
 			}
 

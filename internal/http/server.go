@@ -185,6 +185,35 @@ func (s *HttpServer) Setup(cfg *config.Config, deps *dependencies.Dependencies) 
 		api_v1.HandleRemoveTagFromBookmark,
 		globalMiddleware...,
 	))
+	// Auto tag rules
+	s.mux.HandleFunc("GET /api/v1/auto-tag-rules", ToHTTPHandler(deps,
+		api_v1.HandleListAutoTagRules,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("POST /api/v1/auto-tag-rules", ToHTTPHandler(deps,
+		api_v1.HandleCreateAutoTagRule,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("GET /api/v1/auto-tag-rules/{id}", ToHTTPHandler(deps,
+		api_v1.HandleGetAutoTagRule,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("PUT /api/v1/auto-tag-rules/{id}", ToHTTPHandler(deps,
+		api_v1.HandleUpdateAutoTagRule,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("DELETE /api/v1/auto-tag-rules/{id}", ToHTTPHandler(deps,
+		api_v1.HandleDeleteAutoTagRule,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("POST /api/v1/auto-tag-rules/{id}/preview", ToHTTPHandler(deps,
+		api_v1.HandlePreviewAutoTagRule,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("POST /api/v1/auto-tag-rules/{id}/apply", ToHTTPHandler(deps,
+		api_v1.HandleApplyAutoTagRule,
+		globalMiddleware...,
+	))
 
 	s.server = &http.Server{
 		Addr:    fmt.Sprintf("%s%d", cfg.Http.Address, cfg.Http.Port),

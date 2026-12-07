@@ -58,3 +58,21 @@ type TagsDomain interface {
 	DeleteTag(ctx context.Context, id int) error
 	TagExists(ctx context.Context, id int) (bool, error)
 }
+
+// AutoTagRulesDomain manages administrator-configured rules that
+// automatically tag bookmarks based on their normalized domain and an
+// optional path prefix.
+type AutoTagRulesDomain interface {
+	ListRules(ctx context.Context) ([]AutoTagRuleDTO, error)
+	GetRule(ctx context.Context, id int) (AutoTagRuleDTO, error)
+	CreateRule(ctx context.Context, rule AutoTagRuleDTO) (AutoTagRuleDTO, error)
+	UpdateRule(ctx context.Context, rule AutoTagRuleDTO) (AutoTagRuleDTO, error)
+	DeleteRule(ctx context.Context, id int) error
+	// PreviewRule computes which bookmarks a rule currently matches, without
+	// modifying anything. The returned version must be passed back to
+	// ApplyRule to guard against concurrent rule modifications.
+	PreviewRule(ctx context.Context, id int) (AutoTagRulePreview, error)
+	// ApplyRule recalculates the rule over all bookmarks in batches. It only
+	// proceeds while the stored rule version equals the given version.
+	ApplyRule(ctx context.Context, id int, version int) (AutoTagRuleApplyResult, error)
+}

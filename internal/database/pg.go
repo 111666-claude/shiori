@@ -70,6 +70,7 @@ var postgresMigrations = []migration{
 		return nil
 	}),
 	newFileMigration("0.3.0", "0.4.0", "postgres/0002_created_time"),
+	newFileMigration("0.4.0", "0.5.0", "postgres/0003_auto_tag_rules"),
 }
 
 // PGDatabase is implementation of Database interface
@@ -217,6 +218,12 @@ func (db *PGDatabase) SaveBookmarks(ctx context.Context, create bool, bookmarks 
 					book.Public, book.Content, book.HTML, book.ModifiedAt, book.ID)
 			}
 			if err != nil {
+				return errors.WithStack(err)
+			}
+
+			// Apply auto tag rules matching this bookmark's URL. Runs inside
+			// the same transaction so a failure aborts the whole save.
+			if err := db.appendAutoTags(ctx, tx, &book); err != nil {
 				return errors.WithStack(err)
 			}
 

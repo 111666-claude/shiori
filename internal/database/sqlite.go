@@ -64,6 +64,7 @@ var sqliteMigrations = []migration{
 	newFileMigration("0.3.0", "0.4.0", "sqlite/0002_denormalize_content"),
 	newFileMigration("0.4.0", "0.5.0", "sqlite/0003_uniq_id"),
 	newFileMigration("0.5.0", "0.6.0", "sqlite/0004_created_time"),
+	newFileMigration("0.6.0", "0.7.0", "sqlite/0005_auto_tag_rules"),
 }
 
 // SQLiteDatabase is implementation of Database interface
@@ -323,6 +324,12 @@ func (db *SQLiteDatabase) SaveBookmarks(ctx context.Context, create bool, bookma
 				if err != nil {
 					return fmt.Errorf("failed to execute delete bookmark tag statement: %w", err)
 				}
+			}
+
+			// Apply auto tag rules matching this bookmark's URL. Runs inside
+			// the same transaction so a failure aborts the whole save.
+			if err := db.appendAutoTags(ctx, tx, &book); err != nil {
+				return fmt.Errorf("failed to apply auto tag rules: %w", err)
 			}
 
 			// Save book tags
